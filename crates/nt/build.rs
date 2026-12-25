@@ -28,28 +28,45 @@ fn main() {
     }
 
     let target = env::var("TARGET").unwrap();
-    // The name in the archive's file name, and its folder inside.
-    let arch = match target.as_str() {
-        "x86_64-unknown-linux-gnu" => "x86-64",
-        "aarch64-unknown-linux-gnu" => "arm64",
+    // The names in the archive's file name, which are its folders inside.
+    let (os, arch) = match target.as_str() {
+        "x86_64-unknown-linux-gnu" => ("linux", "x86-64"),
+        "aarch64-unknown-linux-gnu" => ("linux", "arm64"),
+        "x86_64-pc-windows-msvc" => ("windows", "x86-64"),
+        // One archive for both kinds of Mac
+        "aarch64-apple-darwin" | "x86_64-apple-darwin" => ("osx", "universal"),
         _ => panic!(
-            "WPILib has no static ntcore for {target}: build for x86_64-unknown-linux-gnu or \
-             aarch64-unknown-linux-gnu (its libraries need glibc, so musl can't work)"
+            "There's no static ntcore for {target}: build for x86_64-unknown-linux-gnu, \
+             aarch64-unknown-linux-gnu (its libraries need glibc, so musl can't work), \
+             x86_64-pc-windows-msvc, aarch64-apple-darwin or x86_64-apple-darwin"
         ),
     };
     let dir = env::var_os(DIR_ENV).map_or_else(|| manifest.join("vendor"), PathBuf::from);
 
     // Link order: each library needs the ones after it.
     for lib in ["ntcore", "wpinet", "wpiutil"] {
-        let file = format!("{lib}-cpp-{VERSION}-linux{arch}static.zip");
+        let file = format!("{lib}-cpp-{VERSION}-{os}{arch}static.zip");
         unpack(&dir.join(&file), &file, &out);
         // -bundle: hand the ~100 MB archives to the final link instead of copying them into
         // this crate's rlib.
         println!("cargo::rustc-link-lib=static:-bundle={lib}");
     }
-    let libs = out.join(format!("linux/{arch}/static"));
+    let libs = out.join(format!("{os}/{arch}/static"));
     println!("cargo::rustc-link-search=native={}", libs.display());
 
+    if os == "windows" {
+        // The C++ runtime comes with the compiler, and these with Windows
+        for lib in [
+            "ws2_32", "iphlpapi", "shell32", "advapi32", "dbghelp", "userenv",
+        ] {
+            println!("cargo::rustc-link-lib={lib}");
+        }
+        return;
+    }
+    if os == "osx" {
+        println!("cargo::rustc-link-lib=c++");
+        return;
+    }
     if env::var(STATIC_ENV).is_ok_and(|v| v == "1") {
         println!(
             "cargo::rustc-link-search=native={}",
@@ -92,10 +109,12 @@ fn unpack(archive: &Path, file: &str, out: &Path) {
         "{} is not the pinned file: SHA-256 is {got:?}, expected {want}",
         archive.display()
     );
+    let windows = file.contains("-windows");
+    let libraries = if windows { "*.lib" } else { "*.a" };
     let status = Command::new("unzip")
         .arg("-qo")
         .arg(&copy)
-        .args(["*.a", "-d"])
+        .args([libraries, "-d"])
         .arg(out)
         .status()
         .expect("run unzip (install it if it is missing)");

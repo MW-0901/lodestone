@@ -39,6 +39,8 @@ pub struct Drive {
 
 #[derive(Debug, Serialize)]
 pub struct Drives {
+    /// Lodestar can write to drives on this system.
+    pub supported: bool,
     pub drives: Vec<Drive>,
     /// A Raspberry Pi or Luma is connected and waiting for rpiboot.
     pub waiting: bool,
@@ -69,6 +71,7 @@ fn drives_in(root: &Path) -> Drives {
     let waiting = |d: &String| is(d, "idVendor", "0a5c") && is(d, "idProduct", "2712");
     let blocks = names(root.join("sys/block"));
     Drives {
+        supported: cfg!(target_os = "linux"),
         drives: blocks.iter().filter_map(|id| drive(root, id)).collect(),
         waiting: names(&usb).iter().any(waiting),
     }
@@ -590,9 +593,15 @@ pub fn flash(
     result
 }
 
+/// Not built for this system yet, and `Drives::supported` says so.
+#[cfg(not(target_os = "linux"))]
+pub fn open_with_udisks(_: &Drive) -> Result<File> {
+    Err("Lodestar can only write to drives on Linux so far.".into())
+}
+
 /// Asks UDisks for the drive, which asks for an administrator's password. Lodestar itself never
 /// runs as root.
-#[cfg(feature = "udisks")]
+#[cfg(all(target_os = "linux", feature = "udisks"))]
 pub fn open_with_udisks(drive: &Drive) -> Result<File> {
     use gio::glib::{Variant, VariantTy, variant::ToVariant};
     use gio::prelude::*;
@@ -647,6 +656,7 @@ mod tests {
         dir
     }
 
+    #[cfg(target_os = "linux")]
     fn put(root: &Path, files: &[(&str, &str)]) {
         for (path, content) in files {
             let path = root.join(path);
@@ -655,6 +665,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn disk(root: &Path, at: &str, id: &str, number: &str) {
         let d = format!("sys/devices/{at}/{id}");
         put(
@@ -668,10 +679,10 @@ mod tests {
             ],
         );
         fs::create_dir_all(root.join("sys/block")).unwrap();
-        #[cfg(unix)]
         std::os::unix::fs::symlink(root.join(&d), root.join("sys/block").join(id)).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn only_offers_drives_nothing_needs() {
         let root = folder("drives");

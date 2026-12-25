@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Lodestar</string>
+  <key>CFBundleDisplayName</key><string>Lodestar</string>
+  <key>CFBundleIdentifier</key><string>io.github.mw-0901.lodestar</string>
+  <key>CFBundleExecutable</key><string>lodestar</string>
+  <key>CFBundleIconFile</key><string>lodestar</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>SHORT_VERSION</string>
+  <key>CFBundleVersion</key><string>SHORT_VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>MINIMUM_MACOS</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Lodestar finds and connects to cameras on your network.</string>
+  <!-- Cameras serve their pages over plain HTTP -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+  </dict>
+</dict>
+</plist>

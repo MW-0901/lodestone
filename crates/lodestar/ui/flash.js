@@ -26,7 +26,7 @@ async function watchDrives() {
   if (F.looking) return;
   F.looking = true;
   let before;
-  while (S.page === "usb") {
+  while (S.page === "usb" && F.now?.supported !== false) {
     try {
       F.now = await invoke("flash_status");
       if (S.busy !== "flash") {
@@ -67,6 +67,11 @@ function flashProgress() {
     p("dim small", "If you stop while it's writing, the drive won't start until you flash it again."));
 }
 
+const addFlashed = () => button("Add this camera", () => {
+  S.form = { ...emptyForm(), host: "lodestone.local", user: "lodestone", password: "lodestone" };
+  go("add");
+}, { class: "go" });
+
 function flashDone() {
   return [
     el("ol", {},
@@ -74,10 +79,7 @@ function flashDone() {
       el("li", {}, "Give it a few minutes. The first start takes longer."),
       el("li", {}, "Add it here. The username and password are both ", el("strong", {}, "lodestone"), ".")),
     el("div", { class: "row" },
-      button("Add this camera", () => {
-        S.form = { ...emptyForm(), host: "lodestone.local", user: "lodestone", password: "lodestone" };
-        go("add");
-      }, { class: "go" }),
+      addFlashed(),
       button("Flash another", () => { F.finished = null; delete S.message.usb; draw(); })),
   ];
 }
@@ -88,6 +90,11 @@ function flashPage() {
     "Nobody has flashed a real Luma with this yet. Keep PhotonVision's image at hand, so that you can go back.");
   if (S.busy === "flash") return [untested, flashProgress()];
   if (F.finished) return flashDone();
+  if (F.now && !F.now.supported) return [
+    el("p", { class: "note" }, "Lodestar can only flash from Linux so far. On this computer, use Raspberry Pi's own programs: ",
+      el("strong", {}, "docs/luma.md"), " on github.com/MW-0901/lodestone has the steps, under Without Lodestar."),
+    p("soft", "Once it's flashed and has power, add it here. The username and password are both lodestone."),
+    el("div", { class: "row" }, addFlashed())];
   const drives = F.now?.drives || [];
   const pick = (d) => el("label", { class: "pick" },
     el("input", { type: "radio", name: "drive", id: `drive-${d.id}-${d.seq}`, checked: sameDrive(d, F.picked), onchange: () => { F.picked = d; S.confirm = null; draw(); } }),

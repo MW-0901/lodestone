@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, desktop]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -123,6 +123,70 @@ jobs:
         with:
           name: rpiboot
           path: target/rpiboot/
+          if-no-files-found: error
+          retention-days: 7
+
+  lodestar-windows:
+    name: Build Lodestar for Windows
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: tools/ci/rust.sh clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Get WPILib
+        run: crates/nt/fetch-ntcore.sh windows
+      - name: Clippy
+        run: cargo clippy --locked --release -p lodestar -- -D warnings
+      - name: Tests
+        run: cargo test --locked --release -p lodestar-core
+      - name: Build
+        run: cargo build --locked --release -p lodestar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lodestar-windows
+          path: target/release/lodestar.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  lodestar-macos:
+    name: Build Lodestar for macOS
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: tools/ci/rust.sh clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Get WPILib
+        run: crates/nt/fetch-ntcore.sh macos
+      - name: Clippy
+        run: cargo clippy --locked --release -p lodestar -- -D warnings
+      - name: Tests
+        run: cargo test --locked --release -p lodestar-core
+      - name: Build
+        run: cargo build --locked --release -p lodestar
+      - name: Make the app
+        run: |
+          tools/macos-app/build.sh target/release/lodestar
+          ditto -c -k --keepParent target/macos/Lodestar.app target/macos/Lodestar.app.zip
+      - name: Open it
+        run: tools/macos-app/check.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lodestar-macos
+          path: |
+            target/macos/Lodestar.app.zip
+            target/macos/lodestar.png
           if-no-files-found: error
           retention-days: 7
 

@@ -34,6 +34,9 @@ pub struct Pushed {
 
 fn command(folder: &Path) -> Command {
     let mut c = Command::new("git");
+    // No black window for every command
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
     c.arg("-C").arg(folder);
     c.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
