@@ -8,13 +8,16 @@ cd "$(dirname "$0")/../.."
 version=$(tools/ci/version.sh)
 name=lodestar-$version-linux-x86_64
 out=target/package
-mkdir -p "$out/$name/licenses"
+crates/napa/fetch-napa.sh
+mkdir -p "$out/$name/licenses" "$out/$name/source"
 install -m 755 "$lodestar" "$out/$name/lodestar"
 install -m 755 "$lodestone" "$out/$name/lodestone-aarch64"
 install -m 644 LICENSE "$out/$name/LICENSE"
 for program in lodestar lodestone; do
     install -m 644 "crates/$program/licenses.txt" "$out/$name/licenses/$program.txt"
 done
+# NAPA is under the GPL and isn't in this repository, so its source goes along with the program
+install -m 644 crates/napa/vendor/napa_vision-*.tar.gz "$out/$name/source/"
 if [ "$(uname -m)" = aarch64 ]; then
     [ "$("$out/$name/lodestone-aarch64" version | grep -cF "$version")" = 1 ]
     "$out/$name/lodestone-aarch64" licenses | cmp - crates/lodestone/licenses.txt

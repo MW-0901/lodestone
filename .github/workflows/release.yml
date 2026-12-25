@@ -45,12 +45,8 @@ jobs:
         with:
           name: package
           path: package
-      # NAPA's license asks for its source to come with programs that have it built in
-      - name: Add NAPA's source
-        run: |
-          crates/napa/fetch-napa.sh
-          cp crates/napa/vendor/napa_vision-*.tar.gz package/
-          cd package && sha256sum -- *.tar.gz > SHA256SUMS
+      - name: Checksums
+        run: cd package && sha256sum -- *.tar.gz > SHA256SUMS
       - name: Draft
         env:
           GH_TOKEN: ${{ github.token }}
