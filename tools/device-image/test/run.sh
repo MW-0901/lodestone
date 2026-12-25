@@ -15,7 +15,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/target}"
 
 cd "$repo"
 cargo run -q -p lodestone-napa --example draw_tag > "$work/views"
-qemu-system-aarch64 -M "virt,gic-version=3,dumpdtb=$work/computer.dtb" -cpu cortex-a76 -smp 4 -m 2G 2> /dev/null
+qemu-system-aarch64 -M "virt,gic-version=3,dumpdtb=$work/computer.dtb" -cpu cortex-a76 -smp 4 -m 2G -nic none
 "$engine" run --rm --security-opt label=disable -v "$repo:/src:ro" -v "$work:/work" \
     localhost/lodestone-device-image sh /src/tools/device-image/test/build.sh
 cd "$work/test"
