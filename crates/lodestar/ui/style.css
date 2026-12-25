@@ -84,8 +84,12 @@ dialog>form{display:flex;flex-direction:column;gap:18px}
 dialog .end{justify-content:flex-end}
 .pick{display:flex;flex-direction:row;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);color:var(--ink);font-size:15px}
 .pick>div{flex:1;overflow-wrap:anywhere}
-input[type=checkbox],input[type=radio]{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--brand)}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;padding:0;margin:2px 0 0;flex:none;accent-color:var(--brand)}
 textarea{font:400 15px/1.5 Inter,sans-serif;width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--edge);background:var(--well);color:var(--ink);resize:vertical}
 select{font:400 14px Inter,sans-serif;height:34px;padding:0 8px;border-radius:6px;border:1px solid var(--edge);background:var(--well);color:var(--ink)}
 td.old{color:var(--dim)}
 .licenses{max-height:60vh;overflow:auto;padding:14px;border:1px solid var(--line);border-radius:6px;font-size:12px;white-space:pre-wrap;user-select:text}
+/* WebKitGTK's own check mark sticks out of a box this size */
+input[type=checkbox]{appearance:none;-webkit-appearance:none;display:grid;place-items:center;border-radius:4px}
+input[type=checkbox]:checked{background:var(--brand);border-color:var(--brand)}
+input[type=checkbox]:checked::after{content:"";width:4px;height:8px;margin-top:-2px;border:solid #17140f;border-width:0 2px 2px 0;transform:rotate(45deg)}

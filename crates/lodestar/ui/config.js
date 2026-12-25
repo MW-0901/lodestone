@@ -175,8 +175,8 @@ function choose(c) {
   if (state === "newer" || state === "other-repository") return replaceAnyway(c);
   if (state === "not-in-repository") {
     return ask(`${name} isn't in the repository`,
-      [p("soft", "Add it, or change its name on the camera's page (Network, Device name) to one that is there:"), p("", source().cameras.join(", ") || "There are none.")],
-      [cancel(), act("Add it on a branch…", () => saveDialog(c))]);
+      [p("soft", "Add this camera, or change its name on the camera's page (Network, Device name) to one that is there:"), p("", source().cameras.join(", ") || "There are none.")],
+      [cancel(), act(`Add ${name} to the repository…`, () => saveDialog(c))]);
   }
   const field = el("input", { value: branchName(name), "aria-label": "Branch", spellcheck: "false" });
   ask(`${name} was changed without a branch`,
@@ -335,12 +335,12 @@ function createPart() {
   const found = C.now.cameras.filter((c) => c.report);
   const picked = new Set(found.map((c) => c.device));
   const branch = el("input", { value: "lodestone/first-config", spellcheck: "false" });
-  if (!found.length) return p("soft", "This repository has no lodestone-config folder yet. Start Lodestone on your cameras, and Lodestar can make one from their settings.");
-  return el("div", { class: "form" }, p("soft", "This repository has no lodestone-config folder yet. Lodestar can make one from the cameras you have. Each camera needs its own name."),
+  if (!found.length) return p("soft", "This repository has no lodestone-config folder yet. Start Lodestone on your cameras, and Lodestar can create one with their settings.");
+  return el("div", { class: "form" }, p("soft", "This repository has no lodestone-config folder yet. Lodestar can create one with the settings of these cameras. Each camera needs its own name."),
     el("div", {}, found.map((c) => el("label", { class: "pick" }, el("input", { type: "checkbox", checked: true, onchange: (e) => { if (e.target.checked) picked.add(c.device); else picked.delete(c.device); } }),
       el("div", {}, c.report.name, p("soft small", c.device))))),
-    el("label", {}, "Branch", branch),
-    button("Make it on a branch", () => configTask("create", async () => {
+    el("label", {}, "New branch to put the folder on", branch),
+    button("Create config folder", () => configTask("create", async () => {
       const name = branch.value.trim();
       await invoke("create_config", { branch: name, devices: [...picked] });
       saved(name);
@@ -371,7 +371,7 @@ PAGES.config = () => {
   if (!C.now) return p("dim", "Looking…");
   const s = source();
   if (!s) return pickPage();
-  const age = C.offline ? `Couldn't reach the remote: ${C.offline}` : C.fetched ? `Asked the remote at ${new Date(C.fetched).toLocaleTimeString([], { timeStyle: "short" })}` : C.remote ? "The remote wasn't asked yet" : "It has no remote";
+  const age = C.offline ? `Couldn't reach the remote: ${C.offline}` : C.fetched ? `Last checked the remote at ${new Date(C.fetched).toLocaleTimeString([], { timeStyle: "short" })}` : C.remote ? "Remote not checked yet" : "No remote";
   const head = el("div", { class: "row" },
     el("div", { class: "cell wide" }, el("h2", {}, s.name), p("soft", s.path),
       s.main ? p("dim small", `main at ${s.main.commit.slice(0, 7)}${s.main.from_remote ? ", newer on the remote than here" : ""}. ${age}`) : null),
@@ -380,8 +380,8 @@ PAGES.config = () => {
   const problems = s.problems.length ? el("div", {}, p("bad", "Nothing is synced until these mistakes on main are fixed:"),
     el("ul", {}, s.problems.map((x) => el("li", {}, `${x.file}: ${x.setting ? `${x.setting}: ` : ""}${x.message}`)))) : null;
   const missing = s.missing.length ? el("details", {}, el("summary", {}, `${plural(s.missing.length, "setting")} not in the repository`),
-    p("dim small", "Cameras keep the value they have."),
-    button("Add them on a branch", () => configTask("missing", async () => {
+    p("dim small", "Cameras keep the value they have. Adding these puts their defaults on a new branch."),
+    button("Add missing settings", () => configTask("missing", async () => {
       const branch = branchName("new-settings");
       await invoke("add_missing", { branch });
       saved(branch);

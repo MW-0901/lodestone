@@ -400,7 +400,7 @@ const PAGES = {
       el("div", { class: "list" }, el("div", { class: "row" },
         el("div", { class: "cell wide" }, el("h2", {}, "Remove from Lodestar"), p("soft", "Forgets this device here. Nothing on the device changes.")),
         S.confirm === name
-          ? [button("Keep it", () => { S.confirm = null; draw(); }), button(`Remove ${name}`, () => task("remove", async () => {
+          ? [button(`Keep ${name}`, () => { S.confirm = null; draw(); }), button(`Remove ${name}`, () => task("remove", async () => {
             await invoke("remove_device", { name });
             delete S.status[name];
             await load();
