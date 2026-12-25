@@ -24,7 +24,7 @@ for arch in "$@"; do
         fi
         url=$repo/$lib/$lib-cpp/$version/$file
         tmp=$(mktemp "$dir/download.XXXXXX")
-        curl -fsSL --proto '=https' -o "$tmp" "$url"
+        curl -fsSL --retry 5 --proto '=https' -o "$tmp" "$url"
         echo "$sha256  $tmp" | sha256sum -c - >/dev/null || { echo "SHA-256 mismatch: $url" >&2; exit 1; }
         mv "$tmp" "$out"
         tmp=

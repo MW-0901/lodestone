@@ -26,7 +26,7 @@ debugfs -R "rdump /usr/lib/linux-kbuild-$linux+rpt /usr/lib" "$disk" 2>/dev/null
 cp -r /src/tools/device-image/test/camera /src/tools/device-image/test/virtio /tmp/
 source=https://raw.githubusercontent.com/gregkh/linux/v$linux/drivers
 for f in virtio/virtio virtio/virtio_anchor virtio/virtio_ring virtio/virtio_mmio block/virtio_blk net/virtio_net; do
-    [ -e /work/download/$linux-${f##*/}.c ] || curl -fsSL -o /work/download/$linux-${f##*/}.c $source/$f.c
+    [ -e /work/download/$linux-${f##*/}.c ] || curl -fsSL --retry 5 -o /work/download/$linux-${f##*/}.c $source/$f.c
     cp /work/download/$linux-${f##*/}.c /tmp/virtio/${f##*/}.c
 done
 for d in camera virtio; do

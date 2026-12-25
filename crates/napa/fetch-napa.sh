@@ -15,7 +15,7 @@ if [ -f "$out" ] && echo "$sha256  $out" | sha256sum -c - >/dev/null 2>&1; then
 fi
 tmp=$(mktemp "$dir/download.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-curl -fsSL --proto '=https' -o "$tmp" "$url"
+curl -fsSL --retry 5 --proto '=https' -o "$tmp" "$url"
 echo "$sha256  $tmp" | sha256sum -c - >/dev/null || { echo "SHA-256 mismatch: $url" >&2; exit 1; }
 mv "$tmp" "$out"
 echo "saved $out"

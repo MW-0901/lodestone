@@ -14,7 +14,7 @@ all: ov9282.c
 	$(MAKE) -C $(KDIR) M=$(CURDIR) modules
 
 ov9282.c: lodestone-ov9282.patch
-	curl -fsSL "$(URL)" -o upstream.c
+	curl -fsSL --retry 5 "$(URL)" -o upstream.c
 	echo "$(SHA256)  upstream.c" | sha256sum -c --quiet
 	patch -s -o $@ upstream.c lodestone-ov9282.patch
 

@@ -19,7 +19,7 @@ program=$(realpath "${1:-$repo/target/device/aarch64-unknown-linux-gnu/release/l
 mkdir -p "$work/download"
 cd "$work"
 if ! echo "$sha256  download/$name" | sha256sum -c --quiet 2> /dev/null; then
-    curl -fL --retry 3 -o "download/$name" "$url"
+    curl -fL --retry 5 -o "download/$name" "$url"
     echo "$sha256  download/$name" | sha256sum -c --quiet
 fi
 rm -f image.img

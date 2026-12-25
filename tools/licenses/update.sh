@@ -15,7 +15,7 @@ name=cargo-about-$version-x86_64-unknown-linux-musl
 about=$work/$name/cargo-about
 mkdir -p "$work"
 if [ ! -x "$about" ]; then
-    curl -fsSL --proto '=https' -o "$work/$name.tar.gz" \
+    curl -fsSL --retry 5 --proto '=https' -o "$work/$name.tar.gz" \
         "https://github.com/EmbarkStudios/cargo-about/releases/download/$version/$name.tar.gz"
     echo "$sha256  $work/$name.tar.gz" | sha256sum -c - >&2
     tar -xzf "$work/$name.tar.gz" -C "$work"
