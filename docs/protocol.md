@@ -18,26 +18,34 @@ coordinates. All times are NetworkTables server time, which is the robot's clock
 
 Nothing is sent until Lodestone is connected and knows the robot's clock.
 
+## Example
+
+[LodestoneCamera.java](examples/LodestoneCamera.java) is one class to copy into your robot code, for
+WPILib 2026. It adds every measurement to your pose estimator with its standard deviations, skips
+bad ones, sends `robotPose` back, and says whether the camera is connected and sees tags.
+
+```java
+private final SwerveDrivePoseEstimator estimator =
+    new SwerveDrivePoseEstimator(kinematics, gyro.getRotation2d(), modulePositions(), new Pose2d());
+private final LodestoneCamera front = new LodestoneCamera("front", estimator);
+
+@Override
+public void periodic() {
+  estimator.update(gyro.getRotation2d(), modulePositions()); // wheels and gyro
+  front.update(); // vision, and robotPose back to the camera
+}
+```
+
+It works with any of WPILib's pose estimators. It has been run against a pretend swerve robot on a
+computer, but not on a real robot yet.
+
 ## pose
 
 One robot pose for every camera frame that gives one, up to about 354 a second. AdvantageScope can
 show it on the field as it is.
 
-The topic's timestamp is when the picture was taken, not when it was sent. Give that to WPILib's
-pose estimator. In Java:
-
-```java
-StructSubscriber<Pose2d> poses = NetworkTableInstance.getDefault()
-    .getStructTopic("/lodestone/lodestone/pose", Pose2d.struct)
-    .subscribe(new Pose2d(), PubSubOption.sendAll(true), PubSubOption.pollStorage(50));
-
-// Every loop. readQueue gives every pose since the last loop, not only the newest.
-for (var p : poses.readQueue()) {
-    estimator.addVisionMeasurement(p.value, p.serverTime * 1e-6);
-}
-```
-
-This example hasn't been run on a robot yet.
+The topic's timestamp is when the picture was taken, not when it was sent. It has no standard
+deviations, so use `measurement` for a pose estimator.
 
 ## measurement
 
@@ -55,9 +63,12 @@ This example hasn't been run on a robot yet.
 | 9 | tagCount | How many tags the pose came from |
 | 10 | framesAveraged | Always 1 for now |
 
-**Scale up the standard deviations before you use them.** They describe a single frame. WPILib's
-estimator gives every measurement the same weight however often they come, so 350 a second would
-drown out odometry. Multiply them by a number you tune on your robot.
+**Scale up the standard deviations before you use them.** They describe a single frame, and WPILib's
+estimator doesn't account for how often measurements come. Each one moves the estimate by
+1 / (1 + vision / state) of the difference, where *vision* is the standard deviation you give it and
+*state* is the estimator's own, 0.1 unless you change it. Unscaled, 1 cm would move it 91% of the way
+on every frame, and wheel odometry would hardly count. The example multiplies x and y by 100, which
+makes that 9% a frame, or most of the way in about 30 ms.
 
 **Check poses before using them.** Skip any that are off the field, more than 100 ms old, or more
 than 5 ms in the future.
