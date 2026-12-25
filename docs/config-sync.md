@@ -25,7 +25,7 @@ Any git repository works, such as your robot code, if it has this at the top:
 
 ```
 lodestone-config/
-  lodestone.json              {"format": 1}
+  lodestone.json              {"format": 2}
   shared.json                 settings for every camera
   layouts/                    imported field layouts
   cameras/
@@ -51,7 +51,7 @@ lodestone-config/
 {
   "settings": {
     "exposure_lines": 80,
-    "mount_forward": 0.25,
+    "mount_from_front": 0.0929,
     "mount_pitch": 20.0
   },
   "lens": {
@@ -187,7 +187,7 @@ One for all cameras together:
 ```
 2 cameras are out of sync with main
 
-[x] comp-front-left    Exposure 100 -> 80, Forward 0.25 -> 0.27 m
+[x] comp-front-left    Exposure 100 -> 80, Behind front edge 0.09 -> 0.07 m
 [x] comp-back          Exposure 100 -> 80
 [ ] practice-front     changed on the camera: Gain 16 -> 64          [Choose...]
 

@@ -3,6 +3,7 @@ use crate::Result;
 use crate::control;
 use crate::ssh::{Login, Session};
 use crate::store::{Store, load_key};
+use lodestone_common::settings::Settings;
 use russh::keys::PrivateKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -17,7 +18,11 @@ const SHORT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Device {
+    /// What Lodestar files it under, which never changes. People see [`Device::title`].
     pub name: String,
+    /// The camera's own name, when it was last seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
     pub host: String,
     pub port: u16,
     pub user: String,
@@ -30,6 +35,8 @@ pub struct Device {
 
 #[derive(Debug, Deserialize)]
 pub struct NewDevice {
+    /// What to file it under. Its address if empty.
+    #[serde(default)]
     pub name: String,
     pub host: String,
     #[serde(default = "ssh_port")]
@@ -48,6 +55,8 @@ fn ssh_port() -> u16 {
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Status {
     pub board: String,
+    /// The camera's name, if someone gave it one.
+    pub camera: Option<String>,
     /// Version of the Lodestone program, if it's installed.
     pub version: Option<String>,
     /// The pipeline that sends poses is running.
@@ -76,6 +85,11 @@ impl Device {
         Session::connect(&self.host, self.port, &self.user, Login::Key(&key), known).await
     }
 
+    /// What to call it: the camera's own name, or its address until it has one.
+    pub fn title(&self) -> &str {
+        self.camera.as_deref().unwrap_or(&self.host)
+    }
+
     pub fn page_url(&self) -> String {
         format!("http://{}:{PAGE_PORT}/", self.host)
     }
@@ -88,6 +102,7 @@ impl Device {
         let page = tokio::net::TcpStream::connect((self.host.as_str(), PAGE_PORT));
         let page = tokio::time::timeout(Duration::from_secs(2), page).await;
         status.page = matches!(page, Ok(Ok(_)));
+        store.set_camera(&self.name, status.camera.as_deref())?;
         Ok(status)
     }
 }
@@ -99,8 +114,15 @@ fn status_command() -> String {
          \"$HOME/{PROGRAM}\" version 2>/dev/null || echo; \
          ps -eo args | grep -cE '[l]odestone\\.main|[l]odestone run' || true; \
          cat \"$HOME/.lodestar/package\" 2>/dev/null || echo; \
-         curl -s -m 2 http://127.0.0.1:{PAGE_PORT}/api/pipeline || true"
+         curl -s -m 2 http://127.0.0.1:{PAGE_PORT}/api/pipeline || true; echo; \
+         cat \"$HOME/.config/lodestone/settings.json\" 2>/dev/null || true"
     )
+}
+
+/// A camera's name, unless it's the one they all start with.
+pub fn own_name(name: &str) -> Option<String> {
+    let unset = Settings::default().device_name;
+    (!name.is_empty() && name != unset).then(|| name.to_string())
 }
 
 fn parse_status(out: &str) -> Status {
@@ -114,8 +136,13 @@ fn parse_status(out: &str) -> Status {
         .next()
         .and_then(|p| serde_json::from_str(p).ok())
         .unwrap_or_default();
+    // The rest is its settings, over many lines. The name is left out while it's the default.
+    let settings: String = lines.collect();
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
+    let camera = settings["device_name"].as_str().and_then(own_name);
     Status {
         board,
+        camera,
         version,
         running,
         bench: running && said.bench,
@@ -128,17 +155,20 @@ fn parse_status(out: &str) -> Status {
 /// Signs in, leaves Lodestar's key behind so the password isn't needed again, and remembers
 /// the device. Installs nothing: Lodestone may already be there.
 pub async fn add(store: &Store, new: NewDevice) -> Result<Device> {
-    let (name, host, user) = (new.name.trim(), new.host.trim(), new.user.trim());
-    for (value, what) in [(name, "a name"), (host, "an address"), (user, "a username")] {
+    let (host, user) = (new.host.trim(), new.user.trim());
+    let name = Some(new.name.trim()).filter(|n| !n.is_empty());
+    let name = name.unwrap_or(host);
+    for (value, what) in [(host, "an address"), (user, "a username")] {
         if value.is_empty() {
             return Err(format!("Give the device {what}."));
         }
     }
     if store.devices()?.iter().any(|d| d.name == name) {
-        return Err(format!("You already have a device called {name}."));
+        return Err(format!("You already added {name}."));
     }
     let mut device = Device {
         name: name.into(),
+        camera: None,
         host: host.into(),
         port: new.port,
         user: user.into(),
@@ -257,5 +287,20 @@ mod tests {
             (None, false, None, false)
         );
         assert_eq!(parse_status(""), Status::default());
+        let named =
+            |settings: &str| parse_status(&format!("Pi\n1\n0\nabc\n{{}}\n{settings}")).camera;
+        let front = "{\n  \"analog_gain\": 16,\n  \"device_name\": \"front\"\n}\n";
+        assert_eq!(named(front).as_deref(), Some("front"));
+        // The page is off, so its line is empty
+        let off = parse_status(&format!("Pi\n1\n0\nabc\n\n{front}"));
+        assert_eq!(off.camera.as_deref(), Some("front"));
+        for unnamed in [
+            "",
+            "{}",
+            "{\"device_name\": \"lodestone\"}",
+            "{\"device_name",
+        ] {
+            assert_eq!(named(unnamed), None);
+        }
     }
 }

@@ -129,8 +129,8 @@ pub struct Config {
 impl Config {
     pub fn from_settings(s: &Settings) -> Self {
         let robot_to_camera = limelight_mount_to_robot_to_camera(
-            s.mount_forward,
-            s.mount_right,
+            s.camera_forward(),
+            s.camera_right(),
             s.mount_up,
             s.mount_roll,
             s.mount_pitch,

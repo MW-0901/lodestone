@@ -338,7 +338,7 @@ async fn own_address(device: &Device) -> Result<Ipv4Addr> {
     let lost = || {
         format!(
             "Can't tell which of this computer's addresses {} can reach.",
-            device.name
+            device.title()
         )
     };
     let found = tokio::net::lookup_host((device.host.as_str(), device.port)).await;
@@ -386,7 +386,7 @@ async fn robot_connection(device: &Device, ssh: &Session) -> Result<Judged> {
         return Err(format!(
             "{} ran, but couldn't reach this computer at {address}. A firewall here may be \
              blocking port {port}.",
-            device.name
+            device.title()
         ));
     }
     Ok(judge_connection(&received))

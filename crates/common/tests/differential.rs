@@ -7,7 +7,7 @@ use lodestone_common::config::{self, Config, HOLD_TIMING};
 use lodestone_common::field::{Layout, layout_info, parse_layout, visible_tags};
 use lodestone_common::gate::TrackGate;
 use lodestone_common::geometry::limelight_mount_to_robot_to_camera;
-use lodestone_common::settings::{SettingError, SettingsStore};
+use lodestone_common::settings::{SettingError, SettingsStore, upgrade};
 use lodestone_common::strip_timing::StripTiming;
 use lodestone_common::tracker::{PosePredictor, StripTracker, TagRows};
 use lodestone_common::{Pose2d, Settings};
@@ -70,7 +70,9 @@ fn temp_store(name: &str, imported: Option<&str>) -> (PathBuf, SettingsStore) {
 fn settings_from(v: &Value) -> Settings {
     let store = SettingsStore::new("unused.json").with_layout_dirs(vec![]);
     let mut settings = Settings::default();
-    for (k, v) in v.as_object().unwrap() {
+    let mut values = v.as_object().unwrap().clone();
+    upgrade(&mut values, &serde_json::Map::new());
+    for (k, v) in &values {
         store.set(&mut settings, k, v).unwrap();
     }
     settings

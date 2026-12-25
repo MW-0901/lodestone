@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config_folder::{LAYOUT_FILE, Values};
-use crate::settings::{schema, setting};
+use crate::settings::{schema, setting, upgrade};
 
 pub const MAIN: &str = "main";
 
@@ -43,6 +43,21 @@ pub struct Report {
     /// The robot is enabled or connected to a match system. None if Lodestone isn't running or
     /// isn't connected to a robot.
     pub in_match: Option<bool>,
+    /// It came with settings of an older version, which can't take today's.
+    #[serde(default)]
+    pub old: bool,
+}
+
+impl Report {
+    /// Turns settings of older versions into today's.
+    pub fn upgrade(&mut self) {
+        let before = self.values.clone();
+        upgrade(&mut self.values, &Values::new());
+        self.old |= self.values != before;
+        if let Some(link) = &mut self.link {
+            upgrade(&mut link.values, &Values::new());
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -208,6 +223,24 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// A camera from before the mount was measured from the frame's corner.
+    #[test]
+    fn an_older_camera_is_in_sync() {
+        let old = json!({"mount_forward": 0.0, "mount_right": 0.1, "robot_length_m": 0.6858,
+                         "robot_width_m": 0.6858});
+        let old = old.as_object().unwrap().clone();
+        let mut camera = camera(MAIN, Some((MAIN, old.clone())), old.clone());
+        let mut main = old;
+        upgrade(&mut main, &Values::new());
+        camera.upgrade();
+        assert!(camera.old);
+        let c = compare("r", Some(&main), &camera, true);
+        assert_eq!((c.state, c.changes.len()), (State::InSync, 0));
+        camera.old = false;
+        camera.upgrade();
+        assert!(!camera.old);
+    }
+
     fn values(gain: i64, exposure: i64) -> Values {
         let v = json!({"analog_gain": gain, "exposure_lines": exposure});
         v.as_object().unwrap().clone()
@@ -233,6 +266,7 @@ mod tests {
             bench: false,
             busy: false,
             in_match: None,
+            old: false,
         }
     }
 

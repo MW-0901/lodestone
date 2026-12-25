@@ -259,6 +259,7 @@ mod tests {
     fn added(name: &str, host: &str) -> Device {
         Device {
             name: name.into(),
+            camera: None,
             host: host.into(),
             port: 22,
             user: "u".into(),

@@ -60,7 +60,7 @@ const ITEMS = NAV.flatMap(([, items]) => items);
 const nameOf = (page) => ITEMS.find((i) => i[0] === page)[1];
 
 function emptyForm() {
-  return { name: "", host: "", user: "pi", password: "", key: "" };
+  return { host: "", user: "pi", password: "", key: "" };
 }
 
 const S = {
@@ -101,6 +101,14 @@ function lookOf(name) {
   if (s.running) return s.bench ? ["warn", "Bench mode"] : ["good", "Running"];
   return ["soft", "Stopped"];
 }
+// Everything people read says the camera's own name, or its address until it has one. The device's
+// `name` in Lodestar's list only tells devices apart in the code.
+function nameFor(name) {
+  const d = S.devices.find((x) => x.name === name);
+  if (!d) return name;
+  const own = (x) => x.camera || x.host;
+  return S.devices.some((x) => x !== d && own(x) === own(d)) && d.camera ? `${d.camera} (${d.host})` : own(d);
+}
 const lastRun = (test) => S.runs.find((r) => r.device === S.who && r.test === test);
 const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
@@ -119,12 +127,12 @@ function startStop(name, look = {}) {
   const busy = S.busy === `${name}/start` ? "Starting…" : S.busy === `${name}/stop` ? "Stopping…" : null;
   if (!s || s.error) return null;
   return button(busy || (s.running ? "Stop" : "Start"), () => s.running ? stop(name) : start(name),
-    { disabled: !!S.busy, "aria-label": `${s.running ? "Stop" : "Start"} Lodestone on ${name}`, ...(s.running ? {} : look) });
+    { disabled: !!S.busy, "aria-label": `${s.running ? "Stop" : "Start"} Lodestone on ${nameFor(name)}`, ...(s.running ? {} : look) });
 }
 function benchStart(name) {
   const s = S.status[name];
   if (!s || s.error || s.running) return null;
-  return button("Start in bench mode", () => start(name, true), { disabled: !!S.busy, "aria-label": `Start Lodestone on ${name} in bench mode` });
+  return button("Start in bench mode", () => start(name, true), { disabled: !!S.busy, "aria-label": `Start Lodestone on ${nameFor(name)} in bench mode` });
 }
 const BENCH_HELP = "Bench mode is for a loose tag: it follows any tag, whatever its number and wherever you hold it. It ends by itself when Lodestar closes or the robot joins a match.";
 const BENCH_ENDED = { match: "Bench mode ended because the robot is connected to a match system. Lodestone is running normally.",
@@ -133,7 +141,7 @@ const start = (name, bench = false) => task(`${name}/start`, async (page) => {
   try {
     const s = S.status[name];
     if (!s.current) {
-      S.message[page] = ["soft", s.package ? `Updating ${name} to this Lodestar's version…` : `Installing what ${name} needs. The first time takes a few minutes, and the device has to be online.`];
+      S.message[page] = ["soft", s.package ? `Updating ${nameFor(name)} to this Lodestar's version…` : `Installing what ${nameFor(name)} needs. The first time takes a few minutes, and the device has to be online.`];
       draw();
       await invoke("install", { name });
       delete S.message[page];
@@ -153,7 +161,7 @@ const stop = (name) => task(`${name}/stop`, async () => {
 
 function drawNav() {
   document.getElementById("nav").replaceChildren(...NAV.map(([group, items]) => {
-    const title = group === "All devices" || !S.who ? group : group === "Manage" ? `Manage ${S.who}` : `Bench tests on ${S.who}`;
+    const title = group === "All devices" || !S.who ? group : group === "Manage" ? `Manage ${nameFor(S.who)}` : `Bench tests on ${nameFor(S.who)}`;
     return el("div", {}, el("h3", {}, title), items.map(([page, name, icon, built]) => {
       const run = TESTS[page] && lastRun(page);
       const mark = !built ? ["dim", "Soon"] : run ? (run.passed ? ["good", "Passed"] : ["bad", "Failed"]) : ["", ""];
@@ -165,7 +173,7 @@ function drawNav() {
   document.getElementById("picker").replaceChildren(...S.devices.map((d) => {
     const [cls, text] = lookOf(d.name);
     return el("button", { "aria-pressed": String(d.name === S.who), onclick: () => { S.who = d.name; draw(); } },
-      el("span", { class: `dot ${cls}` }), d.name, el("span", { class: "dim" }, text));
+      el("span", { class: `dot ${cls}` }), nameFor(d.name), el("span", { class: "dim" }, text));
   }));
 }
 
@@ -216,7 +224,9 @@ async function task(key, work) {
 
 async function check(name) {
   try {
-    S.status[name] = await invoke("status", { name });
+    const s = S.status[name] = await invoke("status", { name });
+    const d = S.devices.find((x) => x.name === name);
+    if (d) d.camera = s.camera;
   } catch (e) {
     S.status[name] = { error: String(e) };
   }
@@ -257,7 +267,7 @@ async function look() {
 function nearby() {
   const { looking = false, machines = [], error } = S.nearby || { looking: true };
   const add = (m) => () => {
-    S.form = { ...emptyForm(), name: m.name, host: m.address };
+    S.form = { ...emptyForm(), host: m.address };
     delete S.message.add;
     go("add");
     document.getElementById("user").focus();
@@ -310,7 +320,8 @@ const PAGES = {
         const [cls, text] = lookOf(d.name);
         const cell = (label, value, c = "") => el("div", { class: "cell" }, p("dim small", label), p(c, value));
         return el("div", { class: "row" },
-          el("div", { class: "cell wide" }, el("h2", {}, d.name), p("soft", s?.board || d.host)),
+          el("div", { class: "cell wide" }, el("h2", {}, nameFor(d.name)), p("soft", s?.board || d.host),
+            s?.version && !s.camera ? p("dim small", "No name yet. Give it one on its Camera page: Network, Device name.") : null),
           cell("Status", text, cls), cell("Lodestone", s?.version || "–"), configCell(d.name),
           startStop(d.name, { class: "go" }), benchStart(d.name),
           s?.error ? el("p", { class: "bad small", style: "flex-basis:100%" }, s.error) : null);
@@ -330,7 +341,7 @@ const PAGES = {
       const f = S.form;
       task("add", async () => {
         const name = await invoke("add_device", { device: {
-          name: f.name, host: f.host, user: f.user, password: f.password, key_path: f.key.trim() || null } });
+          host: f.host, user: f.user, password: f.password, key_path: f.key.trim() || null } });
         S.form = emptyForm();
         S.nearby = null;
         await load();
@@ -340,11 +351,10 @@ const PAGES = {
         const s = S.status[name];
         S.page = s.version || s.error ? "health" : "software";
         S.message[S.page] = s.error ? ["bad", s.error]
-          : ["good", s.version ? `Connected to ${name}. Lodestone ${s.version} is already on it.` : `Connected to ${name}.`];
+          : ["good", s.version ? `Connected to ${nameFor(name)}. Lodestone ${s.version} is already on it.` : `Connected to ${nameFor(name)}.`];
       });
     };
     return el("form", { class: "form", onsubmit: submit },
-      field("name", "What to call it", { placeholder: "front" }),
       field("host", "Address", { placeholder: "raspberrypi.local" }),
       field("user", "Username"),
       field("password", "Password", { type: "password" }),
@@ -363,7 +373,7 @@ const PAGES = {
     return el("div", { style: "overflow-x:auto" }, el("table", {},
       el("thead", {}, el("tr", {}, ["When", "Device", "Lodestone", "Test", "Result", "Measured"].map((h) => el("th", {}, h)))),
       el("tbody", {}, S.runs.slice(0, 200).map((r) => el("tr", {},
-        [when(r.when), r.device, r.version, nameOf(r.test)].map((t) => el("td", {}, t)),
+        [when(r.when), nameFor(r.device), r.version, nameOf(r.test)].map((t) => el("td", {}, t)),
         el("td", { class: r.passed ? "good" : "bad" }, r.passed ? "Passed" : "Failed"), el("td", { class: "soft" }, tell(r)))))));
   },
 
@@ -377,8 +387,8 @@ const PAGES = {
       benchStart(S.who), el("strong", { class: cls, role: "status" }, text));
     const bench = p("dim small", BENCH_HELP);
     if (!s.page) S.frame = null;
-    if (!s.page) return [p("soft help", `This page comes from ${S.who} itself, and it's off until you start Lodestone.`), bar, bench];
-    if (S.frame?.src !== d.page_url) S.frame = el("iframe", { src: d.page_url, title: `${S.who}'s own page` });
+    if (!s.page) return [p("soft help", `This page comes from ${nameFor(S.who)} itself, and it's off until you start Lodestone.`), bar, bench];
+    if (S.frame?.src !== d.page_url) S.frame = el("iframe", { src: d.page_url, title: `${nameFor(S.who)}'s own page` });
     const ended = s.running && BENCH_ENDED[s.bench_ended];
     if (ended) return [bar, p("warn", ended), S.frame];
     return s.running ? [bar, S.frame] : [bar, bench, S.frame];
@@ -400,7 +410,7 @@ const PAGES = {
       el("div", { class: "list" }, el("div", { class: "row" },
         el("div", { class: "cell wide" }, el("h2", {}, "Remove from Lodestar"), p("soft", "Forgets this device here. Nothing on the device changes.")),
         S.confirm === name
-          ? [button(`Keep ${name}`, () => { S.confirm = null; draw(); }), button(`Remove ${name}`, () => task("remove", async () => {
+          ? [button(`Keep ${nameFor(name)}`, () => { S.confirm = null; draw(); }), button(`Remove ${nameFor(name)}`, () => task("remove", async () => {
             await invoke("remove_device", { name });
             delete S.status[name];
             await load();

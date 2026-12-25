@@ -1,28 +1,29 @@
 {
+  "origin": "front-left",
   "tag_size_m": 0.1651,
   "tag_position_error_m": 0.003,
   "tag_angle_error_deg": 0.3,
   "tags": [
     {
       "id": 1,
-      "x": -0.636,
-      "y": -1.666,
+      "x": -0.979,
+      "y": -2.009,
       "z": 0.741,
       "yaw_deg": 75.0,
       "pitch_deg": 0
     },
     {
       "id": 2,
-      "x": -0.234,
-      "y": -2.292,
+      "x": -0.577,
+      "y": -2.635,
       "z": 0.673,
       "yaw_deg": 91.1,
       "pitch_deg": 0
     },
     {
       "id": 3,
-      "x": -0.993,
-      "y": -1.26,
+      "x": -1.336,
+      "y": -1.603,
       "z": 0.781,
       "yaw_deg": 52.8,
       "pitch_deg": 0

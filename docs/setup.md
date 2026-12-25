@@ -105,15 +105,24 @@ have values for your camera and lens, you can enter them instead.
 
 ### Camera mount
 
+Measure to the lens from the front left corner of the frame, without bumpers, and up from the floor.
+Enter the frame's length and width too, and turn on **Frame size is measured**: poses are of the
+robot's center, so half of any error in the frame's size ends up in them.
+
+To have Lodestone measure it, including the angles:
+
 Use the **Camera mount** page with 3 or 4 tags at measured positions. There's an example of the
-measurements it needs in `crates/lodestone/mount_rig_example.json`.
+measurements it needs in `crates/lodestone/mount_rig_example.json`. With `"origin": "front-left"`,
+the tags are measured from the same corner: `x` is ahead of the front edge, and `y` is to the left
+of the left edge, so tags to the right of it have a negative `y`.
 
 ## 6. Several cameras: keep their settings in git
 
 Lodestar can keep the settings of all your cameras in a git repository, such as your robot code. It
 needs `git` on your computer.
 
-1. Give each camera its own **Device name** on its page, under **Network**.
+1. Give each camera its own **Device name** on its page, under **Network**. Lodestar and the
+   config folder both use that name.
 2. In Lodestar, open **Config** and enter the folder of your repository. Lodestar makes a
    `lodestone-config/` folder from your cameras' settings, on a branch.
 3. Merge that branch into `main`, and press **Sync** in the window that comes up.

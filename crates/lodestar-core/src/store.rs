@@ -9,9 +9,12 @@ use russh::keys::{PrivateKey, load_secret_key};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub struct Store {
     dir: PathBuf,
+    /// Held while the device list changes: cameras are asked for their names at the same time.
+    changing: Mutex<()>,
 }
 
 fn io<T>(what: &str, r: std::io::Result<T>) -> Result<T> {
@@ -22,7 +25,10 @@ impl Store {
     pub fn open(dir: impl Into<PathBuf>) -> Result<Self> {
         let dir = dir.into();
         io("create Lodestar's folder", fs::create_dir_all(&dir))?;
-        Ok(Self { dir })
+        Ok(Self {
+            dir,
+            changing: Mutex::new(()),
+        })
     }
 
     /// Lodestar's own key, made the first time it's needed.
@@ -72,10 +78,26 @@ impl Store {
         )
     }
 
+    fn change(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Remembers what a camera calls itself, for when it isn't connected.
+    pub fn set_camera(&self, name: &str, camera: Option<&str>) -> Result<()> {
+        let _changing = self.change();
+        let mut all = self.devices()?;
+        match all.iter_mut().find(|d| d.name == name) {
+            Some(d) if d.camera.as_deref() != camera => d.camera = camera.map(Into::into),
+            _ => return Ok(()),
+        }
+        self.save_devices(&all)
+    }
+
     pub fn add_device(&self, d: Device) -> Result<()> {
+        let _changing = self.change();
         let mut all = self.devices()?;
         if all.iter().any(|x| x.name == d.name) {
-            return Err(format!("You already have a device called {}.", d.name));
+            return Err(format!("You already added {}.", d.name));
         }
         all.push(d);
         self.save_devices(&all)
@@ -83,6 +105,7 @@ impl Store {
 
     /// Forgets the device. Nothing on the device itself changes.
     pub fn remove_device(&self, name: &str) -> Result<()> {
+        let _changing = self.change();
         let mut all = self.devices()?;
         all.retain(|d| d.name != name);
         self.save_devices(&all)
@@ -142,14 +165,20 @@ impl Store {
             .iter()
             .filter(|p| p.extension().is_some_and(|e| e == "json"));
         let texts = json.filter_map(|p| fs::read(p).ok());
-        Ok(texts
+        let mut copies: Vec<Copy> = texts
             .filter_map(|t| serde_json::from_slice(&t).ok())
-            .collect())
+            .collect();
+        copies.iter_mut().for_each(|c| c.report.upgrade());
+        Ok(copies)
     }
 
     pub fn copy(&self, camera: &str) -> Result<Option<Copy>> {
         let text = fs::read(self.copy_path(camera)?).ok();
-        Ok(text.and_then(|t| serde_json::from_slice(&t).ok()))
+        let mut copy: Option<Copy> = text.and_then(|t| serde_json::from_slice(&t).ok());
+        if let Some(copy) = &mut copy {
+            copy.report.upgrade();
+        }
+        Ok(copy)
     }
 
     pub fn add_run(&self, run: &Run) -> Result<()> {
@@ -209,6 +238,7 @@ mod tests {
         assert!(s.devices().unwrap().is_empty() && s.runs().unwrap().is_empty());
         let d = |n: &str| Device {
             name: n.into(),
+            camera: None,
             host: "h".into(),
             port: 22,
             user: "u".into(),
@@ -218,6 +248,10 @@ mod tests {
         s.add_device(d("a")).unwrap();
         s.add_device(d("b")).unwrap();
         assert!(s.add_device(d("a")).is_err());
+        s.set_camera("b", Some("front")).unwrap();
+        s.set_camera("gone", Some("front")).unwrap();
+        assert_eq!(s.device("b").unwrap().title(), "front");
+        assert_eq!(s.device("a").unwrap().title(), "h");
         s.remove_device("a").unwrap();
         assert_eq!(s.devices().unwrap().len(), 1);
         for t in ["health", "capture"] {

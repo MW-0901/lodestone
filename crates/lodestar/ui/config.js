@@ -31,6 +31,7 @@ const STATES = {
 const SIMPLE = ["new", "outdated", "merged"];
 
 const camera = (device) => C.now?.cameras.find((c) => c.device === device);
+const hostOf = (device) => S.devices.find((d) => d.name === device)?.host ?? device;
 const stateOf = (c) => c.comparison?.state;
 const source = () => C.now?.source;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -66,6 +67,11 @@ async function checkConfig() {
   const was = JSON.stringify([C.now, C.error]);
   try {
     C.now = await invoke("config_overview");
+    for (const c of C.now.cameras) {
+      const d = c.report && S.devices.find((x) => x.name === c.device);
+      const name = c.report?.name === "lodestone" ? null : c.report?.name; // the name they start with
+      if (d && d.camera !== name) { d.camera = name; drawNav(); }
+    }
     C.error = null;
   } catch (e) {
     C.error = String(e);
@@ -124,11 +130,11 @@ const order = (c, anyway = false) => ({ device: c.device, commit: source().main.
 // Each camera by itself: one that fails doesn't stop the others.
 async function syncAll(cameras) {
   const trouble = [];
-  await Promise.all(cameras.map((c) => invoke("sync_camera", { order: order(c) }).catch((e) => trouble.push(`${c.device}: ${e}`))));
+  await Promise.all(cameras.map((c) => invoke("sync_camera", { order: order(c) }).catch((e) => trouble.push(`${nameFor(c.device)}: ${e}`))));
   await Promise.all(cameras.map((c) => check(c.device)));
   const good = cameras.length - trouble.length;
   // Failed ones stay in the lists, but the pop-up leaves them alone until something changes
-  for (const c of cameras) if (trouble.some((t) => t.startsWith(`${c.device}: `))) C.later[c.device] = looks(c);
+  for (const c of cameras) if (trouble.some((t) => t.startsWith(`${nameFor(c.device)}: `))) C.later[c.device] = looks(c);
   if (trouble.length) failed(good ? `Synced ${good} of ${plural(cameras.length, "camera")}` : "Nothing was synced", trouble);
 }
 
@@ -156,7 +162,7 @@ function showDifferences(wants) {
   count();
   const row = (c) => {
     const simple = SIMPLE.includes(stateOf(c));
-    const tick = el("input", { type: "checkbox", checked: picked.has(c.device), disabled: !picked.has(c.device), "aria-label": `Sync ${c.device}`,
+    const tick = el("input", { type: "checkbox", checked: picked.has(c.device), disabled: !picked.has(c.device), "aria-label": `Sync ${nameFor(c.device)}`,
       onchange: (e) => { if (e.target.checked) picked.add(c.device); else picked.delete(c.device); count(); } });
     const why = c.report.locked ? "The competition lock is on." : stateOf(c) === "merged" ? `${c.report.branch} was merged. Goes back to main.`
       : simple ? inWords(c.comparison.changes) || "Has the same settings already, and follows main from now on." : `${STATES[stateOf(c)][1]}. ${inWords(c.comparison.changes.filter((x) => c.comparison.unsaved.includes(x.key)), "sent", "camera")}`;
@@ -299,7 +305,7 @@ function useOnOthers(c) {
       const list = others.filter((o) => picked.has(o.device));
       await invoke("save_config", { save: { camera: c.report.name, branch, message: `${c.report.name}: ${inWords(c.comparison.changes, "main", "camera")}`, ...where.get() } });
       const trouble = [];
-      await Promise.all(list.map((o) => invoke("use_branch", { device: o.device, branch, expect: o.report.values }).catch((e) => trouble.push(`${o.device}: ${e}`))));
+      await Promise.all(list.map((o) => invoke("use_branch", { device: o.device, branch, expect: o.report.values }).catch((e) => trouble.push(`${nameFor(o.device)}: ${e}`))));
       if (trouble.length) failed(`Some cameras aren't on ${branch}`, trouble);
       else S.message.config = ["good", `${plural(list.length + 1, "camera")} on ${branch}.`];
     }), { disabled: !others.length })]);
@@ -338,7 +344,7 @@ function createPart() {
   if (!found.length) return p("soft", "This repository has no lodestone-config folder yet. Start Lodestone on your cameras, and Lodestar can create one with their settings.");
   return el("div", { class: "form" }, p("soft", "This repository has no lodestone-config folder yet. Lodestar can create one with the settings of these cameras. Each camera needs its own name."),
     el("div", {}, found.map((c) => el("label", { class: "pick" }, el("input", { type: "checkbox", checked: true, onchange: (e) => { if (e.target.checked) picked.add(c.device); else picked.delete(c.device); } }),
-      el("div", {}, c.report.name, p("soft small", c.device))))),
+      el("div", {}, c.report.name, p("soft small", hostOf(c.device)))))),
     el("label", {}, "New branch to put the folder on", branch),
     button("Create config folder", () => configTask("create", async () => {
       const name = branch.value.trim();
@@ -348,7 +354,7 @@ function createPart() {
 }
 
 function cameraRow(c) {
-  if (!c.report) return el("div", { class: "row" }, el("div", { class: "cell wide" }, el("h2", {}, c.device), p("dim", c.error)));
+  if (!c.report) return el("div", { class: "row" }, el("div", { class: "cell wide" }, el("h2", {}, nameFor(c.device)), p("dim", c.error)));
   if (!c.comparison) return el("div", { class: "row" }, el("div", { class: "cell wide" }, el("h2", {}, c.report.name)));
   const state = stateOf(c);
   const [cls, text] = STATES[state];
@@ -411,6 +417,7 @@ PAGES.match = () => {
       state && !["in-sync", "on-branch", "unlinked"].includes(state) ? STATES[state][1] : null,
       !r.running ? "Lodestone isn't running" : null,
       r.bench ? "In bench mode" : null,
+      r.values.robot_size_measured === false ? "The robot's frame size isn't set, so poses may be off" : null,
       versions.size > 1 ? `Runs Lodestone ${r.version}, and others don't` : null,
       !r.locked ? "The competition lock is off" : null,
     ].filter(Boolean);
@@ -423,7 +430,7 @@ PAGES.match = () => {
     p(bad ? "warn" : "good", bad ? `${bad} of ${plural(all.length, "camera")} ${bad === 1 ? "has" : "have"} something to look at.` : "Everything is ready."),
     ...Object.entries(branches).map(([b, n]) => p("soft", `${plural(n, "camera")} on ${b}. That's fine if it's on purpose.`)),
     el("div", { class: "list" }, all.map(([c, t]) => el("div", { class: "row" },
-      el("div", { class: "cell wide" }, el("h2", {}, c.report?.name || c.device), t.length ? t.map((x) => p("soft", x)) : p("soft", "Ready")),
+      el("div", { class: "cell wide" }, el("h2", {}, c.report?.name || nameFor(c.device)), t.length ? t.map((x) => p("soft", x)) : p("soft", "Ready")),
       el("strong", { class: t.length ? "warn" : "good" }, t.length ? "Look at this" : "Ready")))),
     el("div", { class: "row" }, button("Check again", checkConfig)),
   ];

@@ -3,7 +3,7 @@ use lodestone::vision::Vision;
 use lodestone_common::config::Config;
 use lodestone_common::field::{DEFAULT_LAYOUT, resolve_layout};
 use lodestone_common::geometry::wrap;
-use lodestone_common::settings::{Settings, SettingsStore};
+use lodestone_common::settings::{Settings, SettingsStore, upgrade};
 use lodestone_napa::Detection;
 use serde_json::Value;
 
@@ -25,7 +25,9 @@ fn matches_python() {
     for (g, group) in groups.as_array().unwrap().iter().enumerate() {
         let mut settings = Settings::default();
         let mut limits = Vec::new();
-        for (k, v) in group["settings"].as_object().unwrap() {
+        let mut values = group["settings"].as_object().unwrap().clone();
+        upgrade(&mut values, &serde_json::Map::new());
+        for (k, v) in &values {
             // Limits outside the allowed range are deliberate: they force the rarer paths
             if k.starts_with("max_") {
                 limits.push((k.as_str(), v.as_f64().unwrap()));

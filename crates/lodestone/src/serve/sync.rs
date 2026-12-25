@@ -10,7 +10,7 @@ use lodestone_common::config_folder::{
     LAYOUT_FILE, Values, hardware_id, layout_fingerprint, values_of,
 };
 use lodestone_common::field::{has_layout_type, layout_info, shipped_layout};
-use lodestone_common::settings::{Scope, Settings, SettingsStore, setting};
+use lodestone_common::settings::{Scope, Settings, SettingsStore, setting, upgrade};
 use lodestone_common::sync::{Link, MAIN, Report, same_values};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -133,7 +133,10 @@ fn check_layouts(layouts: &BTreeMap<String, String>) -> Result<(), String> {
 
 impl App {
     fn link(&self) -> Option<Link> {
-        serde_json::from_slice(&fs::read(link_path(&self.store)).ok()?).ok()
+        let mut link: Link =
+            serde_json::from_slice(&fs::read(link_path(&self.store)).ok()?).ok()?;
+        upgrade(&mut link.values, &Values::new());
+        Some(link)
     }
 
     /// Why settings can't be changed on the camera now, if it follows a repository's `main`.
@@ -172,6 +175,7 @@ impl App {
             bench: info["bench"] == true,
             busy: self.jobs.busy(),
             in_match: status.and_then(|s| s["in_match"].as_bool()),
+            old: false,
         }
     }
 

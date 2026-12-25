@@ -314,15 +314,17 @@ settings! {
          limit when the room is dim (e.g. 2500 = 20 ms; the full frame slows down to fit).";
 
     // ---- Translation ----
-    mount_forward: f64 = 0.0,
-        Float, Restart, basic, "mount", "Translation", "Forward", "m", [-1, 1, 0.0001], None,
-        "Camera position from robot center (on the floor). Limelight convention.";
-    mount_right: f64 = 0.0,
-        Float, Restart, basic, "mount", "Translation", "Right", "m", [-1, 1, 0.0001], None,
-        "";
+    mount_from_front: f64 = 0.3429,
+        Float, Restart, basic, "mount", "Translation", "Behind front edge", "m", [-1, 2, 0.0001], None,
+        "From the front of the frame, without bumpers, straight back to the lens. Negative if \
+         the lens sticks out in front.";
+    mount_from_left: f64 = 0.3429,
+        Float, Restart, basic, "mount", "Translation", "From left edge", "m", [-1, 2, 0.0001], None,
+        "From the left side of the frame, seen from behind the robot, straight across to the \
+         lens. Negative if the lens sticks out on the left.";
     mount_up: f64 = 0.0,
         Float, Restart, basic, "mount", "Translation", "Up", "m", [0, 2, 0.0001], None,
-        "";
+        "From the floor to the lens, with the robot on its wheels.";
 
     // ---- Rotation ----
     mount_roll: f64 = 0.0,
@@ -335,13 +337,19 @@ settings! {
         Float, Restart, basic, "mount", "Rotation", "Yaw", "°", [-180, 180, 0.01], None,
         "Counter-clockwise positive, from robot forward.";
 
-    // ---- Robot outline (3D view) ----
+    // ---- Robot frame: where its center is, seen from the edges ----
     robot_length_m: f64 = 0.6858,
-        Float, Live, basic, "mount", "Robot outline (3D view)", "Frame length", "m", [0.3, 1.5, 0.001], None,
-        "Frame perimeter, front to back, without bumpers (27 in is typical).";
+        Float, Restart, basic, "mount", "Robot frame", "Frame length", "m", [0.3, 1.5, 0.0001], None,
+        "Front to back, without bumpers. Half of any error here ends up in every pose.";
     robot_width_m: f64 = 0.6858,
-        Float, Live, basic, "mount", "Robot outline (3D view)", "Frame width", "m", [0.3, 1.5, 0.001], None,
-        "Frame perimeter, side to side, without bumpers.";
+        Float, Restart, basic, "mount", "Robot frame", "Frame width", "m", [0.3, 1.5, 0.0001], None,
+        "Side to side, without bumpers. Half of any error here ends up in every pose.";
+    robot_size_measured: bool = false,
+        Bool, Live, basic, "mount", "Robot frame", "Frame size is measured", "", [], None,
+        "Turn this on once the length and width are your robot's. Until then they're a typical \
+         27 in.";
+
+    // ---- Robot outline (3D view) ----
     bumper_thickness_m: f64 = 0.0826,
         Float, Live, advanced, "mount", "Robot outline (3D view)", "Bumper thickness", "m", [0.0, 0.2, 0.001], None,
         "Frame to bumper face (3.25 in is typical: 2.5 in noodles + 3/4 in plywood).";
@@ -499,4 +507,17 @@ settings! {
     competition_lock: bool = false,
         Bool, Live, basic, "system", "Process", "Competition lock", "", [], None,
         "Rejects every settings change except unlocking.";
+}
+
+impl Settings {
+    /// How far the camera is ahead of the robot's center. Poses are of the center, but nobody can
+    /// put a tape measure on it, so the settings say how far the camera is from the frame's edges.
+    pub fn camera_forward(&self) -> f64 {
+        self.robot_length_m / 2.0 - self.mount_from_front
+    }
+
+    /// How far the camera is to the right of the robot's center.
+    pub fn camera_right(&self) -> f64 {
+        self.mount_from_left - self.robot_width_m / 2.0
+    }
 }

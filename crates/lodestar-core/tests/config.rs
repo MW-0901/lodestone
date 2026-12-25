@@ -93,6 +93,7 @@ async fn from_first_time_to_the_pits() {
         let key_path = Some(key_path.clone().into());
         store
             .add_device(Device {
+                camera: None,
                 name,
                 host,
                 port,

@@ -9,6 +9,8 @@ use tauri::{AppHandle, Manager, State};
 struct Listed {
     name: String,
     host: String,
+    /// The camera's own name, if it has one.
+    camera: Option<String>,
     page_url: String,
 }
 
@@ -62,6 +64,7 @@ fn devices(store: State<Store>) -> Result<Vec<Listed>> {
         .map(|d| Listed {
             page_url: d.page_url(),
             name: d.name,
+            camera: d.camera,
             host: d.host,
         })
         .collect())

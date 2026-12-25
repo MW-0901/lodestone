@@ -22,6 +22,7 @@ use lodestone_common::field::{Layout, Tag, WPI_TO_CV};
 use lodestone_common::geometry::{
     rigid_inverse, rot_x, rot_y, rot_z, rotation, transform, translation, wrap,
 };
+use lodestone_common::settings::Settings;
 use lodestone_napa::{Camera, Detection, SingleTagSolver};
 use nalgebra::{Matrix3, Matrix4, Rotation3, SMatrix, SVector, Vector3};
 use serde_json::{Value, json};
@@ -56,14 +57,19 @@ const NAMES: [&str; 6] = [
 
 type Corners = [[f64; 2]; 4];
 
-/// The tags in front of the robot, in its coordinates: origin at the robot's center on the
-/// floor, x forward, y left, z up.
+/// The tags in front of the robot, in its coordinates: x forward, y left, z up. The origin is on
+/// the floor, at the robot's center.
+///
+/// In the file it can also be below the front left corner of the frame, with
+/// `"origin": "front-left"`: that's something a jig can touch.
 #[derive(Clone, Debug)]
 pub struct Rig {
     tag_size: f64,
     /// How well the tags were measured.
     position_error_m: f64,
     angle_error_deg: f64,
+    /// The places are still from the frame's front left corner.
+    from_corner: bool,
     tags: BTreeMap<i32, Matrix4<f64>>,
 }
 
@@ -94,6 +100,12 @@ impl Rig {
                 return Err(format!("tag {id} is there twice"));
             }
         }
+        let from_corner = match rig["origin"].as_str() {
+            Some("front-left") => true,
+            Some("center") => false,
+            None if rig["origin"].is_null() => false,
+            _ => return Err("origin must be \"front-left\" or \"center\"".into()),
+        };
         let tag_size = positive("tag_size_m", 0.1651)?;
         if tag_size == 0.0 {
             return Err("tag_size_m can't be 0".into());
@@ -102,8 +114,20 @@ impl Rig {
             tag_size,
             position_error_m: positive("tag_position_error_m", 0.003)?,
             angle_error_deg: positive("tag_angle_error_deg", 0.3)?,
+            from_corner,
             tags,
         })
+    }
+
+    /// With the origin at the center of a robot of this size.
+    fn centered(mut self, s: &Settings) -> Self {
+        if std::mem::take(&mut self.from_corner) {
+            for place in self.tags.values_mut() {
+                place[(0, 3)] += s.robot_length_m / 2.0;
+                place[(1, 3)] += s.robot_width_m / 2.0;
+            }
+        }
+        self
     }
 
     /// The corners of a tag, in the order they are detected in.
@@ -548,6 +572,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
 
     let options = Options::parse(args.into_iter())?;
     let s = &options.settings;
+    let rig = rig.centered(s);
     let mut cfg = Config::from_settings(s);
     cfg.disabled_tags.clear(); // those are the field's
     let mut layout = Layout::default();
@@ -600,6 +625,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
     let outcome = outcome?;
     if !as_json {
         println!("{outcome}");
+        let [forward, right, ..] = outcome.measured;
+        println!(
+            "\nAs the settings have it, for a frame of {} x {} m: {:.4} m behind the front edge, \
+             {:.4} m from the left edge",
+            s.robot_length_m,
+            s.robot_width_m,
+            s.robot_length_m / 2.0 - forward,
+            s.robot_width_m / 2.0 + right
+        );
     }
     Ok(())
 }
@@ -669,6 +703,22 @@ mod tests {
                 o.without
             );
         }
+    }
+
+    #[test]
+    fn rigs_from_the_corner() {
+        let tag = |x: f64, y: f64| json!([{"id": 1, "x": x, "y": y, "z": 0.5, "yaw_deg": 180}]);
+        let s = Settings {
+            robot_length_m: 0.8,
+            robot_width_m: 0.6,
+            ..Settings::default()
+        };
+        let place = |rig: Value| Rig::parse(&rig).unwrap().centered(&s).tags[&1];
+        // One meter ahead of the front edge, in line with the middle
+        let corner = place(json!({"origin": "front-left", "tags": tag(1.0, -0.3)}));
+        let center = place(json!({"tags": tag(1.4, 0.0)}));
+        assert!((corner - center).abs().max() < 1e-12, "{corner}{center}");
+        assert!(Rig::parse(&json!({"origin": "left", "tags": tag(1.0, 0.0)})).is_err());
     }
 
     #[test]

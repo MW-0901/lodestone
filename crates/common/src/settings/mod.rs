@@ -153,7 +153,8 @@ impl SettingsStore {
         let saved = fs::read(&self.path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
-        if let Some(Value::Object(saved)) = saved {
+        if let Some(Value::Object(mut saved)) = saved {
+            upgrade(&mut saved, &serde_json::Map::new());
             for (k, v) in &saved {
                 let _ = self.set(&mut settings, k, v);
             }
@@ -281,6 +282,30 @@ impl SettingsStore {
             defaults: Settings::default(),
             path: self.path.to_string_lossy().into_owned(),
         }
+    }
+}
+
+/// Turns settings of older versions into today's. `shared` has the frame's size if `values`
+/// doesn't.
+///
+/// Up to 0.5.0-rc.2, the mount was measured from the robot's center.
+pub fn upgrade(
+    values: &mut serde_json::Map<String, Value>,
+    shared: &serde_json::Map<String, Value>,
+) {
+    for (old, new, size, sign) in [
+        ("mount_forward", "mount_from_front", "robot_length_m", -1.0),
+        ("mount_right", "mount_from_left", "robot_width_m", 1.0),
+    ] {
+        let Some(from_center) = values.get(old).and_then(to_float).filter(|v| v.is_finite()) else {
+            continue;
+        };
+        let known = values.get(size).or(shared.get(size)).and_then(to_float);
+        let usual = || setting(size).and_then(|s| s.default.as_f64());
+        let half = known.or_else(usual).unwrap_or_default() / 2.0;
+        let from_edge = ((half + sign * from_center) * 1e9).round() / 1e9;
+        values.remove(old);
+        values.entry(new).or_insert_with(|| from_edge.into());
     }
 }
 

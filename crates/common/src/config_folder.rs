@@ -15,12 +15,12 @@ use serde_json::{Map, Value, json};
 
 use crate::field::{has_layout_type, layout_info, shipped_layout};
 use crate::pycompat::{json_dumps, to_str};
-use crate::settings::{Scope, Settings, SettingsStore, schema, setting};
+use crate::settings::{Scope, Settings, SettingsStore, schema, setting, upgrade};
 use crate::sha1;
 
 pub const FOLDER: &str = "lodestone-config";
 /// The newest `format` this program can read.
-pub const FORMAT: u64 = 1;
+pub const FORMAT: u64 = 2;
 /// Goes with the values of settings: a fingerprint of the field layout's file, or null if the
 /// layout is the one built into Lodestone. So a changed file counts as a change.
 pub const LAYOUT_FILE: &str = "field_layout_file";
@@ -211,8 +211,12 @@ impl Reader<'_> {
         self.checker.validate(key, value).map_err(|e| e.to_string())
     }
 
-    fn camera(&mut self, file: &str) -> Camera {
-        let entries = self.object(file, &["settings", "lens"]).unwrap_or_default();
+    fn camera(&mut self, file: &str, shared: &Values) -> Camera {
+        let entries = self.object(file, &["settings", "lens"]);
+        let mut entries = entries.unwrap_or_default();
+        if let Some(Value::Object(settings)) = entries.get_mut("settings") {
+            upgrade(settings, shared);
+        }
         let settings = self.values(
             file,
             entries.get("settings"),
@@ -283,7 +287,7 @@ impl ConfigFolder {
                     r.problem(HEAD, None, message);
                     return Err(r.problems);
                 }
-                _ => r.problem(HEAD, None, format!("\"format\" must be {FORMAT}")),
+                _ => r.problem(HEAD, None, format!("\"format\" must be 1 to {FORMAT}")),
             }
         }
         for (file, text) in files {
@@ -312,7 +316,7 @@ impl ConfigFolder {
             if let Err(message) = check_camera_name(name) {
                 r.problem(file, None, message);
             }
-            cameras.insert(name.to_string(), r.camera(file));
+            cameras.insert(name.to_string(), r.camera(file, &shared));
         }
         if !r.problems.is_empty() {
             return Err(r.problems);
@@ -567,6 +571,33 @@ mod tests {
         problems.iter().map(Problem::to_string).collect()
     }
 
+    /// Format 1 measured the mount from the robot's center.
+    #[test]
+    fn reads_mounts_from_the_center() {
+        let folder = |shared: &str| {
+            ConfigFolder::parse(&files(&[
+                ("lodestone.json", r#"{"format": 1}"#),
+                ("shared.json", shared),
+                (
+                    "cameras/front.json",
+                    r#"{"settings": {"mount_forward": 0.25, "mount_right": -0.1}}"#,
+                ),
+            ]))
+            .unwrap()
+        };
+        let usual = &folder("{}").cameras["front"].settings;
+        assert_eq!(usual["mount_from_front"], json!(0.0929));
+        assert_eq!(usual["mount_from_left"], json!(0.2429));
+        assert!(!usual.contains_key("mount_forward"));
+        let longer = folder(r#"{"settings": {"robot_length_m": 0.8, "robot_width_m": 0.6}}"#);
+        let mount = &longer.cameras["front"].settings;
+        assert_eq!(mount["mount_from_front"], json!(0.15));
+        assert_eq!(mount["mount_from_left"], json!(0.2));
+        // And it's written in the new way
+        let again = ConfigFolder::parse(&longer.files()).unwrap();
+        assert_eq!(again.cameras["front"].settings, *mount);
+    }
+
     #[test]
     fn puts_a_cameras_settings_together() {
         let folder = ConfigFolder::parse(&good()).unwrap();
@@ -736,7 +767,7 @@ mod tests {
         );
         has(wrong("lodestone.json", "{}"), "\"format\" must be 1");
         // A newer format is the only thing worth saying
-        let newer = wrong("lodestone.json", r#"{"format": 2}"#);
+        let newer = wrong("lodestone.json", r#"{"format": 3}"#);
         assert_eq!(newer.len(), 1);
         has(newer, "newer than this program knows");
         assert_eq!(ConfigFolder::parse(&Files::new()).unwrap_err().len(), 2);

@@ -41,7 +41,7 @@ use lodestone_common::config::{
     Config, FIELD_LENGTH_M, FIELD_WIDTH_M, SENSOR_H, SENSOR_W, STRIP_H,
 };
 use lodestone_common::field::{layout_info, resolve_layout};
-use lodestone_common::settings::{Apply, Scope, Settings, SettingsStore, setting};
+use lodestone_common::settings::{Apply, Scope, Settings, SettingsStore, setting, upgrade};
 use logs::Logs;
 pub(crate) use logs::local_time;
 use nalgebra::Matrix4;
@@ -283,8 +283,11 @@ impl App {
                 return self.change_settings(&body["changes"], false, message, from);
             }
             "/api/settings/import" => {
-                let values = body.get("values").unwrap_or(&body);
-                return self.change_settings(values, true, None, from);
+                let mut values = body.get("values").unwrap_or(&body).clone();
+                if let Value::Object(values) = &mut values {
+                    upgrade(values, &serde_json::Map::new());
+                }
+                return self.change_settings(&values, true, None, from);
             }
             // Changes no settings, so it's allowed when they're locked
             "/api/config/commit" => {

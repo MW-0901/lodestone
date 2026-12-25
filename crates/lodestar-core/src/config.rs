@@ -213,8 +213,21 @@ async fn ask(
 
 pub async fn report(store: &Store, device: &Device) -> Result<Report> {
     let answer = ask(store, device, "/api/sync", None, SHORT).await?;
-    serde_json::from_value(answer)
-        .map_err(|e| format!("The camera's page gave an answer Lodestar can't read ({e})."))
+    let mut report: Report = serde_json::from_value(answer)
+        .map_err(|e| format!("The camera's page gave an answer Lodestar can't read ({e})."))?;
+    report.upgrade();
+    Ok(report)
+}
+
+/// Whether the camera can take today's settings.
+fn check_version(report: &Report) -> Result<()> {
+    match report.old {
+        true => Err(format!(
+            "{} has Lodestone {}, which measures the camera mount differently. Update it first.",
+            report.name, report.version
+        )),
+        false => Ok(()),
+    }
 }
 
 fn lens_note(folder: &ConfigFolder, report: &Report) -> Option<String> {
@@ -385,6 +398,7 @@ pub async fn sync(store: &Store, order: &Order) -> Result<Report> {
     let device = store.device(&order.device)?;
     let opened = open(store)?;
     let now = report(store, &device).await?;
+    check_version(&now)?;
     let values = opened.folder.values_for(&now.name, &now.hardware);
     let values = values.ok_or_else(|| format!("{} isn't in the repository.", now.name))?;
     if opened.main.commit != order.commit {
@@ -457,7 +471,10 @@ pub async fn save(store: &Store, save: &Save) -> Result<String> {
     let opened = open(store)?;
     let found = find(store, &save.camera).await?;
     let copy = match &found {
-        Some((device, report)) => copy_of(store, device, report.clone()).await?,
+        Some((device, report)) => {
+            check_version(report)?;
+            copy_of(store, device, report.clone()).await?
+        }
         None => store.copy(&save.camera)?.ok_or_else(|| {
             format!(
                 "{} isn't connected, and Lodestar has no copy of it.",
@@ -542,6 +559,7 @@ pub async fn use_branch(
     let folder = folder_at(&repo.repo, &commit)?;
     let opened = Opened { folder, ..repo };
     let now = report(store, &device).await?;
+    check_version(&now)?;
     let values = opened.folder.values_for(&now.name, &now.hardware);
     let values = values.ok_or_else(|| format!("{} isn't in the repository.", now.name))?;
     send(store, &device, &opened, (branch, &commit), expect, &values).await

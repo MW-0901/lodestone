@@ -6,7 +6,7 @@ const PAGES = [
   { id: "dash", icon: "dashboard", title: "Dashboard" },
   { id: "pose3d", icon: "deployed_code", title: "3D pose view" },
   { id: "cam", icon: "videocam", title: "Camera", desc: "V4L2 device, exposure and strip timing" },
-  { id: "mount", icon: "straighten", title: "Camera mount", desc: "Camera pose relative to the robot center, and the mount calibration tool" },
+  { id: "mount", icon: "straighten", title: "Camera mount", desc: "Where the camera sits on the robot, and the mount calibration tool" },
   { id: "field", icon: "view_in_ar", title: "Field & tags", desc: "Field layout and tags to ignore" },
   { id: "net", icon: "lan", title: "Network", desc: "NetworkTables connection to the robot" },
   { id: "calib", icon: "tune", title: "Calibration", desc: "Lens intrinsics and the strip latch-timing test" },
@@ -323,7 +323,7 @@ function syncHeader() {
   $("hd-calib").classList.toggle("flex", !cal && cal !== undefined);
 }
 
-const MOUNT_KEYS = ["mount_forward", "mount_right", "mount_up", "mount_roll", "mount_pitch", "mount_yaw"];
+const MOUNT_KEYS = ["mount_from_front", "mount_from_left", "mount_up", "mount_roll", "mount_pitch", "mount_yaw"];
 
 function inputFor(s) {
   const v = current(s.key);
@@ -391,7 +391,7 @@ function renderPage() {
   const el = $("pages-content");
   const scroll = el.scrollTop;
   let html = "";
-  if (page === "mount") html = pageHeader(p, `<button class="btn" onclick="copyMount()">${icon("content_copy", "icon-sm")} Copy for Java</button>`) + settingsSections("mount") + mountTool();
+  if (page === "mount") html = pageHeader(p, `<button class="btn" onclick="copyMount()">${icon("content_copy", "icon-sm")} Copy for Java</button>`) + mountNote() + settingsSections("mount") + mountTool();
   else if (page === "field") html = pageHeader(p, `<button class="btn" onclick="$('layout-file').click()" ${locked() || readOnly() ? "disabled" : ""}>${icon("upload", "icon-sm")} Import layout (.fmap / .json / .csv)</button><input type="file" id="layout-file" class="hidden" accept=".fmap,.json,.csv" onchange="importLayout(this)"/>`) + settingsSections("field", (s) => s.key !== "disabled_tags") + layoutNote() + tagGrid();
   else if (page === "calib") html = pageHeader(p) + settingsSections("calib") + lensTool() + latchTool();
   else if (page === "system") html = pageHeader(p) + systemPanel() + settingsSections("system", (s) => s.key !== "competition_lock");
@@ -452,10 +452,22 @@ function toggleTag(id) {
 
 // ------------------------------------------------------------------ mount page
 function mountVals() {
-  return ["mount_forward", "mount_right", "mount_up", "mount_roll", "mount_pitch", "mount_yaw"].map(current);
+  return MOUNT_KEYS.map(current);
+}
+// From the frame's edges to the robot's center and back: it's the same both ways
+function acrossFrame([a, b, ...rest], out) {
+  const l = current("robot_length_m") / 2, w = current("robot_width_m") / 2;
+  return [l - a, out ? b - w : b + w, ...rest];
+}
+function mountNote() {
+  const [f, r] = acrossFrame(mountVals(), true);
+  const at = (v, plus, minus) => `${Math.abs(v).toFixed(3)} m ${v >= 0 ? plus : minus}`;
+  return `<div class="card p-2.5 text-[11px] font-sans">
+    <div>Measure from the front left corner of the frame, without bumpers. That puts the lens ${at(f, "ahead of", "behind")} the robot's center and ${at(r, "to the right", "to the left")} of it.</div>
+    ${current("robot_size_measured") ? "" : `<div class="text-taupe-300 mt-1">The frame's length and width aren't set yet, so the center may be somewhere else. Enter them below, and turn on <i>Frame size is measured</i>.</div>`}</div>`;
 }
 function copyMount() {
-  const [f, r, u, ro, p, y] = mountVals();
+  const [f, r, u, ro, p, y] = acrossFrame(mountVals(), true);
   const txt = `new Transform3d(\n        new Translation3d(${f.toFixed(4)}, ${r.toFixed(4)}, ${u.toFixed(4)}),\n        new Rotation3d(Degrees.of(${ro.toFixed(2)}), Degrees.of(${p.toFixed(2)}), Degrees.of(${y.toFixed(2)})))`;
   (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(
     () => toast("Copied the camera mount as Java", "ok"),
@@ -471,11 +483,11 @@ function mountTool() {
     <div class="text-[10px] text-slate-400 uppercase tracking-wider">Mount calibration tool</div>
     <div class="card p-3 space-y-3">
       <p class="text-slate-500 text-[10px] font-sans leading-snug max-w-4xl">Put the robot square against fixed stops in front of a board with 3–4 tags at measured positions
-        (robot frame: origin at robot center on the floor, +X forward, +Y left, +Z up; yaw = direction the tag face points). The tool sweeps the strip, averages the
+        (${rig.origin === "front-left" ? "ahead of the frame's front edge, right of its left edge, and up from the floor" : "robot frame: origin at robot center on the floor, +X forward, +Y left, +Z up"}; yaw = direction the tag face points). The tool sweeps the strip, averages the
         corners and solves for the camera pose. Tag-to-tag accuracy matters most (3 mm ≈ 0.4°); robot squareness to the rig goes straight into the result and can't be detected.
         The pipeline is paused while it runs.</p>
-      <table class="w-full max-w-3xl grid-t text-[10.5px]"><thead><tr><th>Tag ID</th><th>X m</th><th>Y m</th><th>Z m</th><th>Yaw °</th><th>Pitch °</th><th></th></tr></thead><tbody>
-        ${rig.tags.map((t, i) => `<tr><td>${num(i, "id", t.id)}</td><td>${num(i, "x", t.x)}</td><td>${num(i, "y", t.y)}</td><td>${num(i, "z", t.z)}</td><td>${num(i, "yaw_deg", t.yaw_deg)}</td><td>${num(i, "pitch_deg", t.pitch_deg || 0)}</td>
+      <table class="w-full max-w-3xl grid-t text-[10.5px]"><thead><tr><th>Tag ID</th>${rig.origin === "front-left" ? "<th>Ahead m</th><th>From left m</th><th>Up m</th>" : "<th>X m</th><th>Y m</th><th>Z m</th>"}<th>Yaw °</th><th>Pitch °</th><th></th></tr></thead><tbody>
+        ${rig.tags.map((t, i) => `<tr><td>${num(i, "id", t.id)}</td><td>${num(i, "x", t.x)}</td><td>${rig.origin === "front-left" ? `<input class="fld !py-0.5" type="number" step="0.001" value="${-t.y || 0}" ${dis} onchange="rig.tags[${i}].y=-parseFloat(this.value)"/>` : num(i, "y", t.y)}</td><td>${num(i, "z", t.z)}</td><td>${num(i, "yaw_deg", t.yaw_deg)}</td><td>${num(i, "pitch_deg", t.pitch_deg || 0)}</td>
         <td><button class="text-slate-500 hover:text-rust-400" ${dis} onclick="rig.tags.splice(${i},1);renderPage()">${icon("delete", "icon-sm")}</button></td></tr>`).join("")}
       </tbody></table>
       <div class="flex flex-wrap items-end gap-3">
@@ -497,14 +509,15 @@ async function runMount() {
 }
 function mountResult(r) {
   if (!r || !r.ok) return r && r.error ? `<div class="text-rust-400 text-[11px]">${esc(r.error)}</div>` : "";
-  const names = ["Forward m", "Right m", "Up m", "Roll °", "Pitch up °", "Yaw °"];
+  const names = ["Behind front edge m", "From left edge m", "Up m", "Roll °", "Pitch up °", "Yaw °"];
   const cur = mountVals();
+  const measured = acrossFrame(r.measured, false);
   const warn = r.reproj > 0.5;
   return `<div class="space-y-2">
     <div class="text-[11px] ${warn ? "text-rust-400" : "text-sage-400"}">Reprojection RMS ${fmt(r.reproj)} px ${warn ? "— too high: a tag position or ID in the rig is probably wrong" : ""}${r.missing && r.missing.length ? ` · never saw tags ${r.missing.join(", ")}` : ""}</div>
     ${r.note ? `<div class="text-taupe-300 text-[10px]">${esc(r.note)}</div>` : ""}
     <table class="grid-t text-[10.5px] max-w-2xl w-full"><thead><tr><th></th><th>Measured</th><th>Current</th><th>Change</th><th>± (rig)</th></tr></thead><tbody>
-      ${names.map((n, i) => `<tr><td class="text-slate-400">${n}</td><td class="text-silver-200">${fmt(r.measured[i], i < 3 ? 4 : 2)}</td><td>${fmt(cur[i], i < 3 ? 4 : 2)}</td><td>${(r.measured[i] - cur[i] >= 0 ? "+" : "") + fmt(r.measured[i] - cur[i], i < 3 ? 4 : 2)}</td><td class="text-slate-500">${fmt(r.sigma[i], i < 3 ? 4 : 2)}</td></tr>`).join("")}
+      ${names.map((n, i) => `<tr><td class="text-slate-400">${n}</td><td class="text-silver-200">${fmt(measured[i], i < 3 ? 4 : 2)}</td><td>${fmt(cur[i], i < 3 ? 4 : 2)}</td><td>${(measured[i] - cur[i] >= 0 ? "+" : "") + fmt(measured[i] - cur[i], i < 3 ? 4 : 2)}</td><td class="text-slate-500">${fmt(r.sigma[i], i < 3 ? 4 : 2)}</td></tr>`).join("")}
     </tbody></table>
     ${r.leave_one_out && r.leave_one_out.length ? `<table class="grid-t text-[10px] max-w-2xl w-full"><thead><tr><th>Without tag</th><th>Δ pitch °</th><th>Δ yaw °</th><th>Δ roll °</th><th>Δ up cm</th><th>Reproj px</th></tr></thead><tbody>
       ${r.leave_one_out.map((l) => `<tr class="${l.flagged ? "text-rust-400" : ""}"><td>#${l.tag}${l.flagged ? " ← check this tag" : ""}</td><td>${fmt(l.pitch)}</td><td>${fmt(l.yaw)}</td><td>${fmt(l.roll)}</td><td>${fmt(l.up_cm, 1)}</td><td>${fmt(l.reproj)}</td></tr>`).join("")}</tbody></table>` : ""}
@@ -512,9 +525,9 @@ function mountResult(r) {
   </div>`;
 }
 function applyMount() {
-  const r = lastJob.result;
-  ["mount_forward", "mount_right", "mount_up", "mount_roll", "mount_pitch", "mount_yaw"].forEach((k, i) =>
-    stage(k, Number(r.measured[i].toFixed(i < 3 ? 4 : 2))));
+  const measured = acrossFrame(lastJob.result.measured, false);
+  MOUNT_KEYS.forEach((k, i) =>
+    stage(k, Number(measured[i].toFixed(i < 3 ? 4 : 2))));
   toast("Mount values staged. Commit, then restart the pipeline.", "ok");
   renderPage();
 }
@@ -995,9 +1008,10 @@ function renderDash() {
     problems.push([rejected ? "Tags seen, but their poses don't fit a robot on the field" : st.state === 4 ? "No AprilTags in view" : "Tags in view but no poses yet", null, null]);
   }
 
-  // a mount at exactly the robot's center on the floor means nobody measured it
-  const mountSet = MOUNT_KEYS.some(k => values[k]);
+  // a mount that's all defaults, the robot's center on the floor, means nobody measured it
+  const mountSet = MOUNT_KEYS.some(k => values[k] !== defaults[k]);
   if (on && !mountSet && !st.bench) problems.push(["Camera mount not set: poses will be wrong", "mount", "Mount"]);
+  if (on && mountSet && !values.robot_size_measured && !st.bench) problems.push(["Frame size not set: poses may be off", "mount", "Mount"]);
 
   // agreement with the robot's own pose (catches a wrong camera mount)
   const p = on && st.pose && st.pose.age_ms < 500 ? st.pose : null;
