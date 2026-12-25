@@ -20,6 +20,7 @@ lodestone: AprilTag localization camera
   lodestone check-config FOLDER   check a lodestone-config folder, or the repository that has
                                   one; for CI too, see docs/config-sync.md
   lodestone version               print the version
+  lodestone licenses              print the licenses of Lodestone and everything built into it
   lodestone capture [--json] [--full] [--seconds N] [--sweep] [--save FILE.pgm]
                                   configure, stream and measure frame rate and drops;
                                   --sweep keeps moving the strip while it runs,
@@ -227,6 +228,11 @@ fn check_config(folder: &std::path::Path) -> ExitCode {
 fn main() -> ExitCode {
     let mut it = std::env::args().skip(1);
     let cmd = it.next().unwrap_or_default();
+    if cmd == "licenses" {
+        // Not print!, which panics when a pager closes early
+        let _ = io::stdout().write_all(lodestone::LICENSES.as_bytes());
+        return ExitCode::SUCCESS;
+    }
     if cmd == "run" {
         return run_command(it);
     }

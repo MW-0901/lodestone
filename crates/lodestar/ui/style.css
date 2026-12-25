@@ -88,3 +88,4 @@ input[type=checkbox],input[type=radio]{width:18px;height:18px;margin:2px 0 0;fle
 textarea{font:400 15px/1.5 Inter,sans-serif;width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--edge);background:var(--well);color:var(--ink);resize:vertical}
 select{font:400 14px Inter,sans-serif;height:34px;padding:0 8px;border-radius:6px;border:1px solid var(--edge);background:var(--well);color:var(--ink)}
 td.old{color:var(--dim)}
+.licenses{max-height:60vh;overflow:auto;padding:14px;border:1px solid var(--line);border-radius:6px;font-size:12px;white-space:pre-wrap;user-select:text}

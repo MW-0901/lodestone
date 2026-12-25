@@ -23,6 +23,9 @@ const FILES: &[File] = files! {
     "vendor/camera-controls.LICENSE": "text/plain",
     "vendor/three.module.min.js": "text/javascript",
     "vendor/three.LICENSE": "text/plain",
+    "fonts/inter.LICENSE": "text/plain",
+    "fonts/jetbrains-mono.LICENSE": "text/plain",
+    "fonts/space-grotesk.LICENSE": "text/plain",
     "fonts/inter-400.woff2": "font/woff2",
     "fonts/inter-500.woff2": "font/woff2",
     "fonts/inter-600.woff2": "font/woff2",
@@ -35,6 +38,12 @@ const FILES: &[File] = files! {
 
 pub fn file(path: &str) -> Option<Reply> {
     let path = if path == "/" { "/index.html" } else { path };
+    if path == "/licenses.txt" {
+        return Some(Reply::bytes(
+            "text/plain; charset=utf-8",
+            crate::LICENSES.as_bytes(),
+        ));
+    }
     let (_, kind, bytes) = FILES.iter().find(|(name, _, _)| *name == path)?;
     // Always asked for again, so that an update shows at once
     Some(Reply::bytes(kind, *bytes).header("Cache-Control", "no-cache"))
@@ -63,6 +72,7 @@ mod tests {
         let mut missing = Vec::new();
         look(&root, &root, &mut missing);
         assert!(missing.is_empty(), "{missing:?}");
+        assert!(file("/licenses.txt").is_some());
         assert!(file("/").is_some() && file("/src").is_none() && file("/../Cargo.toml").is_none());
     }
 }

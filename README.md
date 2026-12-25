@@ -50,5 +50,9 @@ Lodestone is in development, and there are no releases yet.
 
 GPL-3.0-only (see [LICENSE](LICENSE)), as the [NAPA](crates/napa/licenses/napa/NOTICE) tag
 detector requires. The camera driver patch in `driver/` is GPL-2.0-only, like the Linux driver it
-changes. The licenses of the libraries Lodestone builds in are in `crates/napa/licenses/` and
-`crates/nt/licenses/`, and those of the fonts and web libraries are next to them.
+changes.
+
+The licenses of everything built into the programs are in
+[`crates/lodestone/licenses.txt`](crates/lodestone/licenses.txt) and
+[`crates/lodestar/licenses.txt`](crates/lodestar/licenses.txt). The programs show them too: Lodestar
+under **About**, and Lodestone on its **System** page and with `lodestone licenses`.

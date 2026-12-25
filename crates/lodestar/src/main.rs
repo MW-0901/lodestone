@@ -226,6 +226,11 @@ async fn start_branch(store: State<'_, Store>, device: String, branch: String) -
     config::start_branch(&store, &device, &branch).await
 }
 
+#[tauri::command]
+fn about() -> (&'static str, &'static str) {
+    (env!("CARGO_PKG_VERSION"), include_str!("../licenses.txt"))
+}
+
 #[tauri::command(async)]
 fn add_missing(store: State<Store>, branch: String) -> Result<String> {
     config::add_missing(&store, &branch)
@@ -276,7 +281,8 @@ fn main() {
             use_branch,
             start_branch,
             add_missing,
-            create_config
+            create_config,
+            about
         ])
         .run(tauri::generate_context!())
         .expect("Lodestar couldn't start");

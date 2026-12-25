@@ -1,0 +1,11 @@
+The Rust standard library
+https://github.com/rust-lang/rust
+Copyright (c) The Rust Project Contributors
+Licensed under the MIT license or the Apache License 2.0. Both texts are below.
+
+The GNU C++ library (libstdc++) and GCC's runtime
+https://gcc.gnu.org/
+Copyright (C) Free Software Foundation, Inc.
+GPL-3.0-or-later with the GCC Runtime Library Exception 3.1, which lets programs built with GCC
+include them:
+https://www.gnu.org/licenses/gcc-exception-3.1.html

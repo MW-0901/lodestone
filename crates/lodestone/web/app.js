@@ -722,6 +722,8 @@ async function refreshSystem() {
       ["CPU load", (s.cpu || []).map((c, i) => `<span class="${i === (values.cpu_core ?? 3) ? "text-taupe-300" : ""}">c${i} ${c.toFixed(0)}%</span>`).join(" · ")],
       ["Memory", s.mem_total ? `${gb(s.mem_total - s.mem_available)} / ${gb(s.mem_total)}` : "—"],
       ["Disk free", `${gb(s.disk_free)} / ${gb(s.disk_total)}`], ["Settings file", s.settings_path],
+      ["Tag detector", "NAPA, by Zachary Wilson"],
+      ["Licenses", `<a class="underline" href="/licenses.txt" target="_blank" rel="noopener">GPL-3.0, and others</a>`],
     ].map(([k, v]) => `<div class="kv"><span class="text-slate-500 whitespace-nowrap">${k}</span><span class="text-silver-300 text-right truncate">${v}</span></div>`).join("");
     $("sys-tdir").textContent = l.dir;
     const mb = (b) => (b / 1e6).toFixed(1) + " MB";

@@ -15,6 +15,9 @@ Lodestone and Lodestar are written in Rust.
 | `crates/lodestar-core/` | What Lodestar does: finding devices, SSH, installing and testing |
 | `driver/` | Patch for Raspberry Pi's OV9281 driver, a Makefile that applies it, and what loads it |
 | `tools/device-build/` | Builds what goes on the Pi |
+| `tools/fake-cameras/` | Pretend cameras, to test config sync |
+| `tools/licenses/` | Lists the licenses of everything built into the programs |
+| `tools/ci/`, `.github/workflows/` | Automatic tests and releases |
 
 ## Rust
 
@@ -74,6 +77,30 @@ from OpenCV; `lens.json` and `mount.json` are fitted with OpenCV. The tests chec
 still gives the same answers. The Python isn't in this repository, so these files can't be made
 again from it. If you change what the program is meant to do, change the expected results by hand,
 or replace the comparison with a test that says what you want.
+
+## Dependencies and licenses
+
+After adding or updating a dependency, run `tools/licenses/update.sh` and commit the two
+`licenses.txt` files it writes. It stops if a dependency's license isn't on the list in
+`tools/licenses/about.toml`: only add one there if it can be part of a GPL-3.0-only program. Fonts,
+web libraries and C or C++ code aren't found by themselves, so add those to the script.
+
+## Automatic tests
+
+GitHub tests every push to `main` and every pull request, on x86-64 and arm64, and builds both
+programs. The result is under **Actions**, as `package`: Lodestar with the program it installs.
+
+Nothing there has a camera, so run the [bench tests](bench-tests.md) on a real one before a release.
+
+## Releases
+
+1. Set `version` in `Cargo.toml`, without `-dev`, and run `cargo check` so that `Cargo.lock` follows.
+2. Commit and push that, then tag it: `git tag v0.5.0 && git push origin v0.5.0`.
+3. GitHub tests and builds it, and drafts a release. Try the download, edit the notes, and publish it
+   on GitHub.
+4. Set `version` to the next one, with `-dev`.
+
+A version like `0.5.0-rc.1` becomes a pre-release.
 
 ## Recordings
 

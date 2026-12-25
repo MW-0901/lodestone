@@ -1,0 +1,141 @@
+# Tests every change, and builds what a release has in it.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  test:
+    name: Test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x86-64, runner: ubuntu-24.04, ntcore: x86-64 }
+          # The processor family of the camera, which has its own code for finding tags
+          - { name: arm64, runner: ubuntu-24.04-arm, ntcore: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: tools/ci/rust.sh clippy rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            crates/napa/vendor
+            crates/nt/vendor
+          key: vendor-${{ matrix.ntcore }}-${{ hashFiles('crates/napa/fetch-napa.sh', 'crates/nt/archives.sha256') }}
+      - name: Get NAPA and WPILib
+        run: |
+          crates/napa/fetch-napa.sh
+          crates/nt/fetch-ntcore.sh ${{ matrix.ntcore }}
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --exclude lodestar --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace --exclude lodestar
+      - name: Config sync with pretend cameras
+        if: matrix.name == 'x86-64'
+        run: tools/fake-cameras/test.sh
+
+  licenses:
+    name: Licenses
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: tools/ci/rust.sh
+      - name: Check that the lists are up to date
+        run: tools/licenses/update.sh --check
+
+  device:
+    name: Build Lodestone for the Pi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: CONTAINER_ENGINE=docker tools/device-build/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lodestone-aarch64
+          path: target/device/aarch64-unknown-linux-gnu/release/lodestone
+          if-no-files-found: error
+          retention-days: 7
+
+  lodestar:
+    name: Build Lodestar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Tauri's packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev
+      - name: Install Rust
+        run: tools/ci/rust.sh clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Get WPILib
+        run: crates/nt/fetch-ntcore.sh x86-64
+      - name: Clippy
+        run: cargo clippy --locked --release -p lodestar -- -D warnings
+      - name: Build
+        run: cargo build --locked --release -p lodestar
+      - name: Check the window's scripts
+        run: for f in crates/lodestar/ui/*.js crates/lodestone/web/*.js; do node --check "$f"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lodestar-x86_64
+          path: target/release/lodestar
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    name: Package
+    needs: [device, lodestar]
+    # So that it can run the camera's program
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: built
+      - name: Package
+        run: tools/ci/package.sh built/lodestar-x86_64/lodestar built/lodestone-aarch64/lodestone
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: target/package/
+          if-no-files-found: error
+          retention-days: 7

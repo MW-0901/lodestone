@@ -1,4 +1,7 @@
 //! The parts of the Lodestone camera program.
+/// Lodestone's license, and those of everything built into it. tools/licenses/update.sh writes it.
+pub const LICENSES: &str = include_str!("../licenses.txt");
+
 pub mod camera;
 pub mod charuco;
 pub mod doctor;

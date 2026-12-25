@@ -9,7 +9,8 @@ const NAV = [
     ["usb", "Flash a Luma", "M9 1L3 9H7.5L7 15L13 7H8.5Z"],
     ["config", "Config", "M4 2V10M4 14A2 2 0 1 0 4 10A2 2 0 1 0 4 14M12 6A2 2 0 1 0 12 2A2 2 0 1 0 12 6M12 6C12 9 8 9 4 10", 1],
     ["match", "Ready for a match?", "M2 8.5L6 12.5L14 4", 1],
-    ["results", "Bench results", "M2 3H14V13H2ZM2 6.5H14M6 3V13", 1]]],
+    ["results", "Bench results", "M2 3H14V13H2ZM2 6.5H14M6 3V13", 1],
+    ["about", "About", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M8 7.5V11.5M8 4.8V4.9", 1]]],
   ["Bench tests", [
     ["health", "Health", "M1 8H4L6 3L9 13L11 8H15", 1],
     ["capture", "Capture speed", "M2 12A6.5 6.5 0 1 1 14 12M8 10L11 6", 1],
@@ -32,6 +33,7 @@ const HELP = {
   config: "Keeps the settings of all your cameras the same as a git repository, such as your robot code.",
   match: "What to look at before the robot goes on the field.",
   results: "Every test you've run on every device, newest first.",
+  about: "Lodestar and Lodestone are free software.",
   health: "Checks the board, camera driver, camera, processor and temperature.",
   capture: "Reads frames as fast as the camera can while moving the strip, and counts any that go missing.",
   latch: "Moves the strip back and forth, and checks that Lodestone knows where it was for every frame.",
@@ -174,7 +176,7 @@ function draw() {
   const focus = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
   const built = ITEMS.find((i) => i[0] === S.page)[3];
-  const needsDevice = !["devices", "add", "results", "usb", "config", "match"].includes(S.page);
+  const needsDevice = !["devices", "add", "results", "usb", "config", "match", "about"].includes(S.page);
   let body;
   if (!built) body = p("note", "Not built yet.");
   else if (needsDevice && !S.who) body = el("div", { class: "row" }, p("soft", "Add a device first."), button("Add over the network", () => go("add"), { class: "go" }));
@@ -284,6 +286,19 @@ async function load() {
 }
 
 const PAGES = {
+  about() {
+    if (!S.about) {
+      S.about = ["", ""];
+      invoke("about").then((a) => { S.about = a; draw(); });
+    }
+    const [version, licenses] = S.about;
+    return [
+      p("soft", `Lodestar ${version}, from github.com/MW-0901/lodestone`),
+      p("soft", "They come under the GNU General Public License, version 3, with no warranty."),
+      p("soft", "Lodestone finds tags with NAPA, by Zachary Wilson: github.com/zwatx/NAPA"),
+      el("h2", {}, "Licenses of everything in Lodestar"),
+      el("pre", { class: "licenses", tabindex: "0" }, licenses)];
+  },
   devices() {
     if (!S.devices.length) {
       return [el("div", { class: "row" }, p("soft", "No devices added yet."), button("Add over the network", () => go("add"), { class: "go" })), nearby()];

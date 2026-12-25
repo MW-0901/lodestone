@@ -1,0 +1,60 @@
+# Pushing a tag such as v0.5.0 tests and builds everything, and drafts a release. Nobody sees the
+# draft until someone publishes it on GitHub. See docs/development.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with Cargo.toml
+        run: |
+          version=$(tools/ci/version.sh)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || {
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version."
+            exit 1
+          }
+
+  build:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    name: Draft the release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: package
+      # NAPA's license asks for its source to come with programs that have it built in
+      - name: Add NAPA's source
+        run: |
+          crates/napa/fetch-napa.sh
+          cp crates/napa/vendor/napa_vision-*.tar.gz package/
+          cd package && sha256sum -- *.tar.gz > SHA256SUMS
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$GITHUB_REF_NAME" package/* --verify-tag --draft $pre \
+            --title "Lodestone ${GITHUB_REF_NAME#v}" --generate-notes
