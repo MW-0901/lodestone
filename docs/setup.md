@@ -1,7 +1,6 @@
 # Setup
 
-From a blank Raspberry Pi to poses. There are no ready-made downloads yet, so for now you build
-the camera driver and Lodestar yourself.
+From a blank Raspberry Pi to poses. For now, you build the camera driver yourself.
 
 ## What you need
 
@@ -53,7 +52,9 @@ Log in again, and `ulimit -r` should print 50.
 
 ## 3. Add the Pi in Lodestar
 
-[Build Lodestar](development.md#lodestar) and open it. Under **Devices**, pick the Pi if it was
+Unpack a Lodestar download from the [releases page](https://github.com/MW-0901/lodestone/releases)
+and open `lodestar` inside, or [build it](development.md#lodestar) if there's none yet. It needs
+WebKitGTK 4.1. Under **Devices**, pick the Pi if it was
 found on your network. Otherwise, use **Add over the network**. Lodestar signs in over SSH.
 
 Press **Start**. The first time, this installs Lodestone in `~/.lodestar` on the Pi. After that, Start also updates the Pi whenever your

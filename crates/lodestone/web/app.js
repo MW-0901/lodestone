@@ -202,6 +202,12 @@ async function commit() {
 }
 
 // ------------------------------------------------------------------ config history (git)
+// The camera has its own main until it's synced, which isn't the repository's
+const linkedTo = () => (ev && ev.link && ev.link.repository) || "";
+function branchLabel() {
+  if (cfg.branch !== "main") return cfg.branch;
+  return linkedTo() ? `main of ${linkedTo()}` : cfg.branches.length > 1 ? "main" : "";
+}
 let cfg = null, cfgOpen = false, cfgDiff = null;     // cfgDiff: {title, text}
 async function refreshCfg() {
   try { cfg = await api("/api/config"); } catch (e) { cfg = null; }
@@ -229,7 +235,8 @@ function renderCfg() {
        <div class="flex gap-2"><button class="btn" onclick="cfgShow(null)">View diff</button><button class="btn" onclick="cfgDiscard()" ${dis}>Discard</button></div>`
     : `<div class="text-slate-500">Everything is committed.</div>`;
   const others = cfg.branches.filter((b) => b !== cfg.branch);
-  const branches = `<div>On <span class="text-silver-200 font-medium">${esc(cfg.branch)}</span></div>
+  const branches = `${branchLabel() ? `<div>On <span class="text-silver-200 font-medium">${esc(branchLabel())}</span></div>` : ""}
+    ${linkedTo() ? "" : `<div class="text-slate-500">Saved on this camera only.</div>`}
     ${others.length ? `<div class="flex flex-wrap gap-1.5">${others.map((b) => `<button class="btn" onclick="cfgSwitch('${esc(b)}')" ${dis}>⑂ ${esc(b)}</button>`).join("")}</div>` : ""}
     <div class="flex gap-1.5 pt-1"><input id="cfg-new" class="flex-1 h-6 bg-surface-container-lowest border border-border px-2 text-[10.5px] text-silver-300 placeholder:text-slate-600" placeholder="new branch from current, e.g. week1-event" onkeydown="if (event.key === 'Enter') cfgNew()" ${dis}/><button class="btn" onclick="cfgNew()" ${dis}>Create</button></div>
     <div class="text-[10px] text-slate-500">A branch is a whole setup: settings and field layouts. Switching applies it; settings that need a restart will ask for one.</div>`;
@@ -310,7 +317,7 @@ function syncHeader() {
   $("hd-pending-n").textContent = n;
   const dirty = cfg ? cfg.dirty.length : 0;
   $("btn-commit").disabled = (n === 0 && dirty === 0) || locked();
-  setText("cfg-branch", cfg ? cfg.branch : "—");
+  setText("cfg-branch", cfg ? branchLabel() : "—");
   $("cfg-dirty-dot").style.display = dirty ? "inline-block" : "none";   // .dot overrides .hidden
   $("commit-msg").placeholder = n || dirty ? autoMessage().slice(0, 60) : "Commit message (optional)";
   const L = locked();

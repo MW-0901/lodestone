@@ -4,7 +4,6 @@
 const C = {
   now: null, // {source, cameras} from config_overview
   error: null,
-  fetched: null, // when the remote was last asked
   offline: null, // why that didn't work
   remote: true, // false if the repository has none
   later: {}, // device -> what it looked like when "Not now" was pressed
@@ -85,7 +84,6 @@ async function fetchRemote() {
   if (!source() || source().error) return;
   try {
     C.remote = await invoke("fetch_repository");
-    C.fetched = C.remote ? Date.now() : null;
     C.offline = null;
   } catch (e) {
     C.offline = String(e);
@@ -377,10 +375,10 @@ PAGES.config = () => {
   if (!C.now) return p("dim", "Looking…");
   const s = source();
   if (!s) return pickPage();
-  const age = C.offline ? `Couldn't reach the remote: ${C.offline}` : C.fetched ? `Last checked the remote at ${new Date(C.fetched).toLocaleTimeString([], { timeStyle: "short" })}` : C.remote ? "Remote not checked yet" : "No remote";
+  const remote = C.offline ? `Couldn't reach the remote: ${C.offline}` : C.remote ? null : "This repository has no remote, so nothing can be pushed.";
   const head = el("div", { class: "row" },
     el("div", { class: "cell wide" }, el("h2", {}, s.name), p("soft", s.path),
-      s.main ? p("dim small", `main at ${s.main.commit.slice(0, 7)}${s.main.from_remote ? ", newer on the remote than here" : ""}. ${age}`) : null),
+      s.main && remote ? p("dim small", remote) : null),
     button("Check now", () => fetchRemote().then(checkConfig), { disabled: !!S.busy }),
     button("Use another repository", () => configTask("forget", () => invoke("forget_repository")), { disabled: !!S.busy }));
   const problems = s.problems.length ? el("div", {}, p("bad", "Nothing is synced until these mistakes on main are fixed:"),

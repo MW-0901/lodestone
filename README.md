@@ -17,7 +17,8 @@ that matter, so your robot gets a new pose about every 3 ms.
 
 ## Status
 
-Lodestone is in development, and there are no releases yet.
+Lodestone is in development. Downloads for trying it out go on the
+[releases page](https://github.com/MW-0901/lodestone/releases).
 
 | | |
 |---|---|
@@ -30,8 +31,8 @@ Lodestone is in development, and there are no releases yet.
 
 ## Get started
 
-1. [Set up a Raspberry Pi](docs/setup.md). For now, that includes building the camera driver and
-   Lodestar yourself.
+1. [Set up a Raspberry Pi](docs/setup.md). For now, that includes building the camera driver
+   yourself.
 2. Press **Start in bench mode**, hold up a tag, and watch the poses on the camera page.
 3. Run the [bench tests](docs/bench-tests.md).
 4. [Read the poses](docs/protocol.md) in your robot code.

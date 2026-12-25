@@ -5,7 +5,7 @@ members = ["crates/*"]
 default-members = ["crates/common", "crates/lodestar-core", "crates/lodestone", "crates/napa", "crates/nt"]
 
 [workspace.package]
-version = "0.5.0-rc.3"
+version = "0.5.0-rc.4"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false

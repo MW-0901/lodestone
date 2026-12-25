@@ -24,8 +24,6 @@ pub struct Repo {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Main {
     pub commit: String,
-    /// The remote's `main` is newer than the one here.
-    pub from_remote: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -193,15 +191,15 @@ impl Repo {
             Some(remote) => self.at(&format!("refs/remotes/{remote}/{MAIN}"))?,
             None => None,
         };
-        let (commit, from_remote) = match (here, there) {
+        let commit = match (here, there) {
             (None, None) => return Err(format!("{} has no branch called main.", self.name)),
-            (Some(here), None) => (here, false),
-            (None, Some(there)) => (there, true),
+            (Some(here), None) => here,
+            (None, Some(there)) => there,
             (Some(here), Some(there)) => {
                 if self.contains(&here, &there)? {
-                    (here, false)
+                    here
                 } else if self.contains(&there, &here)? {
-                    (there, true)
+                    there
                 } else {
                     return Err(format!(
                         "main of {} went two ways: this computer and the remote each have commits \
@@ -211,10 +209,7 @@ impl Repo {
                 }
             }
         };
-        Ok(Main {
-            commit,
-            from_remote,
-        })
+        Ok(Main { commit })
     }
 
     /// Whether this copy has a commit.
@@ -521,12 +516,13 @@ mod tests {
         assert_eq!(a.id, b.id);
 
         git(&b.path, &["commit", "-q", "--allow-empty", "-m", "Newer"]);
-        assert!(!b.main().unwrap().from_remote);
+        let newer = git(&b.path, &["rev-parse", "main"]);
+        assert_eq!(b.main().unwrap().commit, newer);
         git(&b.path, &["push", "-q", "origin", "main"]);
         assert_ne!(a.main().unwrap().commit, b.main().unwrap().commit);
         assert!(a.fetch().unwrap());
         let main = a.main().unwrap();
-        assert!(main.from_remote && main.commit == b.main().unwrap().commit);
+        assert_eq!(main.commit, newer);
         // A new branch starts from there, and the other computer gets it
         let made = a.commit("lodestone/x", &files("1"), "Gain 1").unwrap();
         assert_eq!(git(&a.path, &["rev-parse", "lodestone/x~"]), main.commit);
