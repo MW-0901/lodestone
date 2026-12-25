@@ -8,8 +8,8 @@ warranty. The license is in this file.
 Lodestar installs Lodestone on cameras. Lodestone finds tags with NAPA, by Zachary Wilson:
 https://github.com/zwatx/NAPA
 
-Everything that's built into Lodestar is listed below, with its license. Lodestone has a list of its
-own, on the camera's System page.
+Everything that's built into Lodestar for Linux, Windows or macOS is listed below, with its license.
+Lodestone has a list of its own, on the camera's System page.
 
 ================================================================================
 GNU General Public License, version 3
@@ -3918,6 +3918,7 @@ Apache License
 ================================================================================
 Apache License 2.0, for:
   dunce 1.0.5  https://gitlab.com/kornelski/dunce
+  pageant 0.2.5  https://github.com/warp-tech/russh
   russh-cryptovec 0.66.2  https://github.com/warp-tech/russh
   russh-util 0.66.0  https://github.com/warp-tech/russh
   russh 0.67.1  https://github.com/warp-tech/russh
@@ -4977,6 +4978,10 @@ THE SOFTWARE.
 
 ================================================================================
 MIT License, for:
+  core-foundation-sys 0.8.7  https://github.com/servo/core-foundation-rs
+  core-foundation 0.10.1  https://github.com/servo/core-foundation-rs
+  core-graphics-types 0.2.0  https://github.com/servo/core-foundation-rs
+  core-graphics 0.25.0  https://github.com/servo/core-foundation-rs
   string_cache 0.11.0  https://github.com/servo/string-cache
 
 Copyright (c) 2012-2013 Mozilla Foundation
@@ -5526,6 +5531,7 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 MIT License, for:
   heck 0.5.0  https://github.com/withoutboats/heck
+  unicode-segmentation 1.14.0  https://github.com/unicode-rs/unicode-segmentation
 
 Copyright (c) 2015 The Rust Project Developers
 
@@ -5583,6 +5589,31 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+================================================================================
+MIT License, for:
+  winapi 0.3.9  https://github.com/retep998/winapi-rs
+
+Copyright (c) 2015-2018 The winapi-rs Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 ================================================================================
@@ -6228,6 +6259,33 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+================================================================================
+MIT License, for:
+  foreign-types-macros 0.2.4  https://github.com/sfackler/foreign-types
+  foreign-types-shared 0.3.1  https://github.com/sfackler/foreign-types
+  foreign-types 0.5.0  https://github.com/sfackler/foreign-types
+
+Copyright (c) 2017 The foreign-types Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 ================================================================================
@@ -7373,6 +7431,31 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 MIT License, for:
+  swift-rs 1.0.9  https://github.com/Brendonovich/swift-rs
+
+Copyright (c) 2023 The swift-rs Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+================================================================================
+MIT License, for:
   cpubits 0.1.1  https://github.com/RustCrypto/utils
   ssh-cipher 0.4.0  https://github.com/RustCrypto/SSH
 
@@ -8178,6 +8261,60 @@ SOFTWARE.
 
 ================================================================================
 MIT License, for:
+  embed_plist 1.2.2  https://github.com/nvzqz/embed-plist-rs
+
+MIT License
+
+Copyright (c) 2020 Nikolai Vazquez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+================================================================================
+MIT License, for:
+  window-vibrancy 0.8.1  https://github.com/tauri-apps/tauri-plugin-vibrancy
+
+MIT License
+
+Copyright (c) 2020-2022 Tauri Programme within The Commons Conservancy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+================================================================================
+MIT License, for:
   wry 0.58.2  https://github.com/tauri-apps/wry
 
 MIT License
@@ -8442,13 +8579,41 @@ SOFTWARE.
 
 ================================================================================
 MIT License, for:
+  block2 0.6.2  https://github.com/madsmtm/objc2
   brotli-decompressor 6.4.2  https://github.com/dropbox/rust-brotli-decompressor
   delegate 0.13.5  https://github.com/kobzol/rust-delegate
+  dispatch2 0.3.1  https://github.com/madsmtm/objc2
   dlopen2 0.8.2  https://github.com/OpenByteDev/dlopen2
   dlopen2_derive 0.4.3  https://github.com/OpenByteDev/dlopen2
   dpi 0.1.2  https://github.com/rust-windowing/winit
   md5 0.8.1  https://github.com/stainless-steel/md5
+  objc2-app-kit 0.3.2  https://github.com/madsmtm/objc2
+  objc2-core-foundation 0.3.2  https://github.com/madsmtm/objc2
+  objc2-encode 4.1.0  https://github.com/madsmtm/objc2
+  objc2-exception-helper 0.1.1  https://github.com/madsmtm/objc2
+  objc2-foundation 0.3.2  https://github.com/madsmtm/objc2
+  objc2-quartz-core 0.3.2  https://github.com/madsmtm/objc2
+  objc2-web-kit 0.3.2  https://github.com/madsmtm/objc2
+  objc2 0.6.5  https://github.com/madsmtm/objc2
+  webview2-com-macros 0.8.1  https://github.com/wravery/webview2-rs
+  webview2-com-sys 0.39.1  https://github.com/wravery/webview2-rs
+  webview2-com 0.39.1  https://github.com/wravery/webview2-rs
   wide 0.7.33  https://github.com/Lokathor/wide
+  windows-collections 0.3.2  https://github.com/microsoft/windows-rs
+  windows-core 0.62.2  https://github.com/microsoft/windows-rs
+  windows-future 0.3.2  https://github.com/microsoft/windows-rs
+  windows-implement 0.60.2  https://github.com/microsoft/windows-rs
+  windows-interface 0.59.3  https://github.com/microsoft/windows-rs
+  windows-link 0.101.0  https://github.com/microsoft/windows-rs
+  windows-link 0.2.1  https://github.com/microsoft/windows-rs
+  windows-numerics 0.3.1  https://github.com/microsoft/windows-rs
+  windows-result 0.4.1  https://github.com/microsoft/windows-rs
+  windows-strings 0.5.1  https://github.com/microsoft/windows-rs
+  windows-sys 0.101.0  https://github.com/microsoft/windows-rs
+  windows-sys 0.61.2  https://github.com/microsoft/windows-rs
+  windows-threading 0.2.1  https://github.com/microsoft/windows-rs
+  windows-version 0.1.7  https://github.com/microsoft/windows-rs
+  windows 0.62.2  https://github.com/microsoft/windows-rs
 
 MIT License
 
@@ -8988,6 +9153,33 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 MIT License, for:
+  base64 0.21.7  https://github.com/marshallpierce/rust-base64
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Alice Maz
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+================================================================================
+MIT License, for:
   aho-corasick 1.1.5  https://github.com/BurntSushi/aho-corasick
   byteorder 1.5.1  https://github.com/BurntSushi/byteorder
   memchr 2.8.4  https://github.com/BurntSushi/memchr
@@ -9160,6 +9352,7 @@ THE SOFTWARE.
 ================================================================================
 MIT License, for:
   same-file 1.0.6  https://github.com/BurntSushi/same-file
+  winapi-util 0.1.11  https://github.com/BurntSushi/winapi-util
 
 The MIT License (MIT)
 
