@@ -1,0 +1,29 @@
+# Builds rpiboot without anything it needs from the computer it runs on.
+FROM docker.io/library/alpine:3.22
+RUN apk add --no-cache gcc git linux-headers make musl-dev pkgconf tar xxd
+
+ARG LIBUSB=1.0.30
+ARG LIBUSB_SHA256=fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
+RUN wget -qO /tmp/libusb.tar.bz2 \
+        https://github.com/libusb/libusb/releases/download/v$LIBUSB/libusb-$LIBUSB.tar.bz2 \
+    && echo "$LIBUSB_SHA256  /tmp/libusb.tar.bz2" | sha256sum -c - \
+    && mkdir /libusb && tar -xf /tmp/libusb.tar.bz2 -C /libusb --strip-components 1 \
+    && cd /libusb && ./configure -q --prefix=/usr --disable-shared --enable-static --disable-udev \
+    && make -s -j4 install
+
+# https://github.com/raspberrypi/usbboot
+ARG USBBOOT=7def881b7caade5044528a886d5d7c84b64d9ec3
+RUN git init -q /usbboot && cd /usbboot \
+    && git fetch -q --depth 1 https://github.com/raspberrypi/usbboot $USBBOOT \
+    && git checkout -q FETCH_HEAD \
+    && make LDFLAGS="-static -s" CFLAGS=-O2 rpiboot \
+    && mkdir -p /out/storage && cp rpiboot /out/ \
+    && cp -L mass-storage-gadget64/boot.img mass-storage-gadget64/bootfiles.bin \
+        mass-storage-gadget64/config.txt /out/storage/ \
+    && cp LICENSE /out/LICENSE.rpiboot && cp LICENSE.firmware /out/ \
+    && cp /libusb/COPYING /out/LICENSE.libusb \
+    && { echo "rpiboot and its files, from https://github.com/raspberrypi/usbboot"; \
+        echo "at $USBBOOT, unchanged."; \
+        echo "It has libusb $LIBUSB in it: https://github.com/libusb/libusb"; \
+        echo "storage/boot.img is Linux, made with Buildroot. Its source is the mass-storage-gadget64"; \
+        echo "branch of https://github.com/raspberrypi/buildroot"; } > /out/README.txt

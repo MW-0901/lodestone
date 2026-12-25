@@ -1,0 +1,26 @@
+#!/bin/sh
+# Makes this camera's SSH key the first time. Without /home it makes one for now,
+# so that you can still sign in and see what's wrong.
+set -e
+key=ssh_host_ed25519_key
+now=/run/ssh-keys
+mkdir -p -m 700 $now
+# Another key would look like another camera, so don't be hasty
+n=0
+until mountpoint -q /home || [ $n -ge 60 ]; do
+    n=$((n + 1))
+    sleep 1
+done
+if mountpoint -q /home; then
+    keep=/home/.system/ssh
+    if ! [ -s $keep/$key ]; then
+        rm -f $keep/new $keep/new.pub
+        ssh-keygen -q -t ed25519 -N '' -C '' -f $keep/new
+        sync -f $keep
+        mv $keep/new $keep/$key
+        sync -f $keep
+    fi
+    install -m 600 $keep/$key $now/$key
+else
+    [ -s $now/$key ] || ssh-keygen -q -t ed25519 -N '' -C '' -f $now/$key
+fi

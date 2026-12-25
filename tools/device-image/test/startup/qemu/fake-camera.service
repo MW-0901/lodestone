@@ -1,0 +1,9 @@
+[Unit]
+Description=Pretend camera
+DefaultDependencies=no
+After=systemd-udevd.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/modprobe -a videobuf2-v4l2 videobuf2-vmalloc v4l2-async v4l2-fwnode
+ExecStart=/usr/sbin/insmod /run/qemu/fake-camera.ko

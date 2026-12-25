@@ -9,8 +9,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Writing to drives through the system's drive service, with glib from GTK
+udisks = ["dep:gio"]
+
 [dependencies]
 getrandom = "0.3"
+gio = { version = "0.22", optional = true }
 lodestone-common = { path = "../common" }
 lodestone-nt = { path = "../nt" }
 mdns-sd = { version = "0.23.1", default-features = false }
@@ -19,6 +24,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "net", "time"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.31", features = ["fs"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

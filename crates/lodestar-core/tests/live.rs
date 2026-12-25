@@ -4,7 +4,9 @@
 //!     LODESTAR_DEVICE_PROGRAM=target/device/aarch64-unknown-linux-gnu/release/lodestone \
 //!     cargo test -p lodestar-core --test live -- --ignored --nocapture
 //!
-//! With LODESTAR_TEST_NO_TAG=1, it leaves out what needs a tag in view.
+//! With LODESTAR_TEST_NO_TAG=1, it leaves out what needs a tag in view. LODESTAR_TEST_TESTS
+//! says which tests to run instead, such as health,recovery. LODESTAR_TEST_PORT and
+//! LODESTAR_TEST_PASSWORD are for the image in QEMU: see tools/device-image/test.
 use lodestar_core::{bench, control, device, store::Store};
 use std::env::var;
 
@@ -19,9 +21,9 @@ async fn add_test_and_forget() {
     let new = || device::NewDevice {
         name: "bench".into(),
         host: var("LODESTAR_TEST_HOST").unwrap(),
-        port: 22,
+        port: var("LODESTAR_TEST_PORT").map_or(22, |p| p.parse().unwrap()),
         user: var("LODESTAR_TEST_USER").unwrap(),
-        password: String::new(),
+        password: var("LODESTAR_TEST_PASSWORD").unwrap_or_default(),
         key_path: var("LODESTAR_TEST_KEY").ok().map(Into::into),
     };
     let mut d = device::add(&store, new()).await.unwrap();
@@ -30,9 +32,17 @@ async fn add_test_and_forget() {
         "installed {}",
         device::install(&store, &d, &package).await.unwrap()
     );
+    // A Luma runs Lodestone from the start, and the tests need the camera free
+    if d.status(&store).await.unwrap().running {
+        control::stop(&store, &d).await.unwrap();
+    }
     let mut tests = vec!["health", "capture", "latch", "recovery"];
     if var("LODESTAR_TEST_NO_TAG").is_ok() {
         tests.pop();
+    }
+    let chosen = var("LODESTAR_TEST_TESTS").ok();
+    if let Some(chosen) = &chosen {
+        tests = chosen.split(',').collect();
     }
     for &t in &tests {
         let r = bench::run(&store, &d, t).await.unwrap();
@@ -153,9 +163,9 @@ async fn robot_connection() {
     let new = device::NewDevice {
         name: "bench".into(),
         host: var("LODESTAR_TEST_HOST").unwrap(),
-        port: 22,
+        port: var("LODESTAR_TEST_PORT").map_or(22, |p| p.parse().unwrap()),
         user: var("LODESTAR_TEST_USER").unwrap(),
-        password: String::new(),
+        password: var("LODESTAR_TEST_PASSWORD").unwrap_or_default(),
         key_path: var("LODESTAR_TEST_KEY").ok().map(Into::into),
     };
     let d = device::add(&store, new).await.unwrap();

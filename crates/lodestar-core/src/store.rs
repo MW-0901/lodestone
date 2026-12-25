@@ -31,6 +31,11 @@ impl Store {
         })
     }
 
+    /// Where images for flashing are kept.
+    pub fn images(&self) -> PathBuf {
+        self.dir.join("images")
+    }
+
     /// Lodestar's own key, made the first time it's needed.
     pub fn key(&self) -> Result<PrivateKey> {
         let path = self.dir.join("id_ed25519");

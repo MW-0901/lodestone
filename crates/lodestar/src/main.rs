@@ -1,8 +1,9 @@
 //! The Lodestar window. Everything it does to devices is in `lodestar-core`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use lodestar_core::{Result, bench, config, control, device, discover, repo, store::Store};
+use lodestar_core::{Result, bench, config, control, device, discover, flash, repo, store::Store};
 use serde::Serialize;
-use std::sync::OnceLock;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Manager, State};
 
 #[derive(Serialize)]
@@ -14,21 +15,23 @@ struct Listed {
     page_url: String,
 }
 
+/// Where something that's shipped next to the app is.
+fn shipped_path(app: &AppHandle, name: &str, instead: &str) -> Result<PathBuf> {
+    if let Some(p) = std::env::var_os(instead) {
+        return Ok(p.into());
+    }
+    match std::env::current_exe().map(|p| p.with_file_name(name)) {
+        Ok(p) if p.exists() => Ok(p),
+        _ => {
+            let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+            Ok(dir.join(name))
+        }
+    }
+}
+
 /// A file for devices, shipped next to the app.
 fn shipped(app: &AppHandle, name: &str, instead: &str) -> Result<Vec<u8>> {
-    let path = match std::env::var_os(instead) {
-        Some(p) => p.into(),
-        None => {
-            let beside = std::env::current_exe().map(|p| p.with_file_name(name));
-            match beside {
-                Ok(p) if p.exists() => p,
-                _ => {
-                    let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
-                    dir.join(name)
-                }
-            }
-        }
-    };
+    let path = shipped_path(app, name, instead)?;
     std::fs::read(&path).map_err(|e| {
         let path = path.display();
         format!("This copy of Lodestar is missing a file it installs ({path}: {e}).")
@@ -229,6 +232,74 @@ async fn start_branch(store: State<'_, Store>, device: String, branch: String) -
     config::start_branch(&store, &device, &branch).await
 }
 
+/// What's happening on the **Flash a Luma** page.
+#[derive(Default)]
+struct Flashing {
+    progress: flash::Progress,
+    busy: Mutex<()>,
+}
+
+#[derive(Serialize)]
+struct FlashStatus {
+    step: flash::Step,
+    done: u64,
+    total: u64,
+    #[serde(flatten)]
+    found: flash::Drives,
+}
+
+#[tauri::command(async)]
+fn flash_status(flashing: State<Flashing>) -> FlashStatus {
+    let (step, done, total) = flashing.progress.now();
+    FlashStatus {
+        step,
+        done,
+        total,
+        found: flash::drives(),
+    }
+}
+
+/// Erases the drive, or the Luma that's waiting if there's none. `file` is an image to use instead of this version's from GitHub.
+#[tauri::command(async)]
+fn flash_drive(
+    app: AppHandle,
+    store: State<Store>,
+    flashing: State<Flashing>,
+    drive: Option<flash::Drive>,
+    file: Option<String>,
+) -> Result<()> {
+    let Ok(_busy) = flashing.busy.try_lock() else {
+        return Err("Lodestar is already writing to a drive.".into());
+    };
+    let file = file.map(|f| typed_path(&app, &f)).transpose()?;
+    let rpiboot;
+    let target = match &drive {
+        Some(d) => flash::Target::Drive(d),
+        None => {
+            rpiboot = shipped_path(&app, "rpiboot", "LODESTAR_RPIBOOT")?;
+            if !rpiboot.join("rpiboot").exists() {
+                let path = rpiboot.display();
+                return Err(format!(
+                    "This copy of Lodestar is missing rpiboot ({path})."
+                ));
+            }
+            flash::Target::Luma(&rpiboot)
+        }
+    };
+    flash::flash(
+        &store.images(),
+        file.as_deref(),
+        &target,
+        &flashing.progress,
+        flash::open_with_udisks,
+    )
+}
+
+#[tauri::command]
+fn stop_flashing(flashing: State<Flashing>) {
+    flashing.progress.stop();
+}
+
 #[tauri::command]
 fn about() -> (&'static str, &'static str) {
     (env!("CARGO_PKG_VERSION"), include_str!("../licenses.txt"))
@@ -252,6 +323,7 @@ fn main() {
     tauri::Builder::default()
         .manage(discover::Finder::default())
         .manage(Shipped::default())
+        .manage(Flashing::default())
         .setup(|app| {
             let dir = match std::env::var_os("LODESTAR_DATA") {
                 Some(d) => d.into(),
@@ -285,6 +357,9 @@ fn main() {
             start_branch,
             add_missing,
             create_config,
+            flash_status,
+            flash_drive,
+            stop_flashing,
             about
         ])
         .run(tauri::generate_context!())

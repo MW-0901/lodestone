@@ -230,7 +230,10 @@ pub async fn install(store: &Store, device: &Device, package: &Package) -> Resul
     let result = async {
         let version = install_on(&ssh, &package.program).await?;
         let was_running = control::shut_down(&ssh).await?;
-        let note = format!("echo {} > \"$HOME/.lodestar/package\"", package.id);
+        let note = format!(
+            "p=\"$HOME/.lodestar/package\"; echo {} > \"$p\"; sync -f \"$p\"",
+            package.id
+        );
         ssh.run(&note, b"", SHORT)
             .await?
             .ok("Installing Lodestone")?;
@@ -264,7 +267,8 @@ async fn install_on(ssh: &Session, program: &[u8]) -> Result<String> {
     let command = format!(
         "set -e; p=\"$HOME/{PROGRAM}\"; mkdir -p \"$(dirname \"$p\")\"; cat > \"$p.new\"; \
          echo '{sum}  '\"$p.new\" | sha256sum -c - >/dev/null; chmod 755 \"$p.new\"; \
-         \"$p.new\" version; rm -f \"$HOME/.lodestar/package\"; mv \"$p.new\" \"$p\""
+         \"$p.new\" version; rm -f \"$HOME/.lodestar/package\"; sync -f \"$p.new\"; \
+         mv \"$p.new\" \"$p\"; sync -f \"$p\""
     );
     let out = ssh.run(&command, program, Duration::from_secs(120)).await?;
     Ok(out.ok("Installing Lodestone")?.trim().to_string())

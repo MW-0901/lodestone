@@ -1,0 +1,17 @@
+[Unit]
+Description=Lodestone: finds AprilTags and sends the robot's pose
+RequiresMountsFor=/home
+# Try again forever, however often it fails
+StartLimitIntervalSec=0
+# It doesn't wait for the network or the camera: it looks for both by itself
+
+[Service]
+User=lodestone
+ExecStart=/usr/local/bin/start-lodestone
+Restart=on-failure
+RestartSec=2
+LimitRTPRIO=50
+
+[Install]
+# The second one is for when /home comes late
+WantedBy=multi-user.target home.mount

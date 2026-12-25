@@ -7,16 +7,23 @@
 //!
 //! Going back to an old version makes a new one, so nothing is ever lost. Switching branches is
 //! refused while there are unsaved changes.
+//!
+//! The power can go at any moment. Before the files change, the way back is noted; if the note is
+//! still there at the next start, the change never finished, and everything goes back.
+use crate::system::{to_disk, write_whole};
 use lodestone_common::settings::{Settings, SettingsStore, setting};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
 /// Where the settings came from, if that's a repository of all cameras' settings.
 pub const LINK: &str = "link.json";
+
+/// In .git: the [`Before`] of a change that hasn't finished.
+const UNFINISHED: &str = "lodestone-unfinished";
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -29,7 +36,8 @@ pub struct Commit {
     pub message: String,
 }
 
-/// How things were before a [`History::replace`].
+/// How things were before a change.
+#[derive(Serialize, Deserialize)]
 pub struct Before {
     branch: String,
     sha: String,
@@ -69,6 +77,8 @@ impl History {
             .args(["-c", "user.name=Lodestone"])
             .args(["-c", "user.email=lodestone@localhost"])
             .args(["-c", "commit.gpgsign=false"])
+            // By default a version can be noted before its files are on the disk
+            .args(["-c", "core.fsync=all"])
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
@@ -200,6 +210,63 @@ impl History {
         Ok(parts.join(", "))
     }
 
+    /// To be called once, before anything else: cleans up if the power went during a change.
+    pub fn recover(&self) -> Result<()> {
+        let _one = self.turn();
+        let git = self.folder.join(".git");
+        if !git.is_dir() {
+            return Ok(());
+        }
+        let io = |e: std::io::Error| format!("{}: {e}", git.display());
+        remove_locks(&git).map_err(io)?;
+        if !self.try_git(&["rev-parse", "-q", "--verify", "HEAD"])?.0 {
+            // Without a single version, there's nothing to go back to. It starts again when needed
+            let aside = self.folder.join(".git-damaged");
+            if aside.exists() {
+                fs::remove_dir_all(&aside).map_err(io)?;
+            }
+            fs::rename(&git, aside).map_err(io)?;
+            return Err("it had no version that can be read, so it starts again".into());
+        }
+        let Ok(note) = fs::read(git.join(UNFINISHED)) else {
+            return Ok(());
+        };
+        if let Ok(before) = serde_json::from_slice(&note) {
+            self.go_back(&before)?;
+        }
+        self.finished()
+    }
+
+    /// Changes the files: completely, or everything is as it was in `before`.
+    fn change(&self, before: &Before, how: impl FnOnce() -> Result<()>) -> Result<()> {
+        let note = serde_json::to_vec(before).map_err(|e| e.to_string())?;
+        write_whole(&self.folder.join(".git").join(UNFINISHED), &note)
+            .map_err(|e| format!("{}: {e}", self.folder.display()))?;
+        let done = how();
+        if let Err(why) = &done {
+            self.go_back(before)
+                .map_err(|e| format!("{why}; and going back failed: {e}"))?;
+        }
+        self.finished()?;
+        done
+    }
+
+    /// First the change has to be on the disk, then that it's finished.
+    fn finished(&self) -> Result<()> {
+        to_disk(&self.folder)
+            .and_then(|()| fs::remove_file(self.folder.join(".git").join(UNFINISHED)))
+            .and_then(|()| to_disk(&self.folder))
+            .map_err(|e| format!("{}: {e}", self.folder.display()))
+    }
+
+    fn now(&self) -> Result<Before> {
+        Ok(Before {
+            branch: self.git(&["branch", "--show-current"])?.trim().into(),
+            sha: self.git(&["rev-parse", "HEAD"])?.trim().into(),
+            created: None,
+        })
+    }
+
     fn turn(&self) -> std::sync::MutexGuard<'_, ()> {
         self.one_at_a_time.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -239,11 +306,10 @@ impl History {
         let reference = format!("refs/heads/{branch}");
         let (exists, _) = self.try_git(&["show-ref", "--verify", "--quiet", &reference])?;
         let before = Before {
-            branch: self.git(&["branch", "--show-current"])?.trim().into(),
-            sha: self.git(&["rev-parse", "HEAD"])?.trim().into(),
             created: (!exists).then(|| branch.to_string()),
+            ..self.now()?
         };
-        let change = || {
+        self.change(&before, || {
             if !exists {
                 self.git(&["switch", "-q", "-c", branch])?;
             } else if branch != before.branch {
@@ -252,20 +318,14 @@ impl History {
             write()?;
             self.git(&["add", "-A"])?;
             self.save_version(message)
-        };
-        match change() {
-            Ok(()) => Ok(before),
-            Err(why) => match self.go_back(&before) {
-                Ok(()) => Err(why),
-                Err(e) => Err(format!("{why}; and going back failed: {e}")),
-            },
-        }
+        })?;
+        Ok(before)
     }
 
     /// Makes everything as it was before a [`replace`](Self::replace).
     pub fn undo(&self, before: &Before) -> Result<()> {
         let _one = self.turn();
-        self.go_back(before)
+        self.change(before, || self.go_back(before))
     }
 
     fn go_back(&self, before: &Before) -> Result<()> {
@@ -358,13 +418,17 @@ impl History {
         self.check_sha(sha)?;
         self.require_saved("restore")?;
         let message = self.git(&["log", "-1", "--format=%s", sha])?;
-        self.git(&["read-tree", "-u", "--reset", sha])?; // removes layouts added later
-        if self.changed()?.is_empty() {
-            return Ok(None);
-        }
-        let short = &sha[..sha.len().min(7)];
-        self.save_version(&format!("Restore {short} ({})", message.trim()))?;
-        Ok(self.newest(1)?.pop())
+        let before = self.now()?;
+        self.change(&before, || {
+            self.git(&["read-tree", "-u", "--reset", sha])?; // removes layouts added later
+            if self.changed()?.is_empty() {
+                return Ok(());
+            }
+            let short = &sha[..sha.len().min(7)];
+            self.save_version(&format!("Restore {short} ({})", message.trim()))
+        })?;
+        let newest = self.newest(1)?.pop();
+        Ok(newest.filter(|c| c.sha != before.sha))
     }
 
     fn check_branch(&self, name: &str) -> Result<()> {
@@ -385,17 +449,31 @@ impl History {
             return self.git(&["switch", "-q", "-c", name]).map(|_| ());
         }
         self.require_saved("switch branches")?;
-        self.git(&["switch", "-q", name]).map(|_| ())
+        self.change(&self.now()?, || {
+            self.git(&["switch", "-q", name]).map(|_| ())
+        })
     }
 
     /// Throws away unsaved changes, and layouts imported since the last version.
     pub fn discard(&self) -> Result<()> {
         let _one = self.turn();
         self.ensure()?;
-        self.git(&["reset", "-q", "--hard", "HEAD"])?;
-        self.git(&["clean", "-q", "-f", "-d", "--", "layouts"])
-            .map(|_| ())
+        let now = self.now()?;
+        self.change(&now, || self.go_back(&now))
     }
+}
+
+/// What a git that was cut off leaves behind, and what stops the next one.
+fn remove_locks(folder: &Path) -> std::io::Result<()> {
+    for file in fs::read_dir(folder)? {
+        let (kind, path) = file.and_then(|f| Ok((f.file_type()?, f.path())))?;
+        if kind.is_dir() && path.file_name().is_some_and(|n| n != "objects") {
+            remove_locks(&path)?;
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == "lock") {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -449,6 +527,58 @@ mod tests {
         });
         assert_eq!(failed.err().unwrap(), "no");
         assert_eq!(store.load().analog_gain, 50);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn goes_back_when_a_change_was_cut_off() {
+        let dir = std::env::temp_dir().join(format!("lodestone-cut-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::new(dir.join("settings.json"));
+        let h = History::new(store.clone());
+        h.recover().unwrap(); // nothing there yet
+        h.status().unwrap();
+        // The power goes halfway: a new branch, an empty file, and git's lock
+        let halfway = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            h.replace("try", "Sync", || {
+                fs::write(store.path(), "").unwrap();
+                fs::create_dir_all(dir.join("layouts")).unwrap();
+                fs::write(dir.join("layouts/half.csv"), "").unwrap();
+                fs::write(dir.join(".git/index.lock"), "").unwrap();
+                fs::write(dir.join(".git/refs/heads/try.lock"), "").unwrap();
+                panic!("the power went")
+            })
+        }));
+        assert!(halfway.is_err() && h.branch() == "try");
+        let h = History::new(store.clone());
+        assert!(
+            h.status().is_err() || h.commit("x").is_err(),
+            "git isn't stuck"
+        );
+        h.recover().unwrap();
+        let s = h.status().unwrap();
+        assert_eq!(
+            (&s["branches"], &s["dirty"]),
+            (&json!(["main"]), &json!([]))
+        );
+        assert!(!dir.join("layouts/half.csv").exists());
+        assert!(!dir.join(".git").join(UNFINISHED).exists());
+        let old = fs::read_to_string(store.path()).unwrap();
+        assert!(!old.is_empty());
+
+        // Unsaved changes are nothing unfinished
+        let mut new = store.load();
+        new.analog_gain = 99;
+        store.save(&new).unwrap();
+        h.recover().unwrap();
+        assert_eq!(store.load().analog_gain, 99);
+
+        // Cut off while the history was made
+        fs::remove_dir_all(dir.join(".git/refs/heads")).unwrap();
+        fs::create_dir(dir.join(".git/refs/heads")).unwrap();
+        assert!(h.recover().unwrap_err().contains("starts again"));
+        assert_eq!(h.status().unwrap()["branch"], "main");
+        assert_eq!(store.load().analog_gain, 99);
         fs::remove_dir_all(dir).unwrap();
     }
 

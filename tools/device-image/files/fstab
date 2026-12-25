@@ -1,0 +1,14 @@
+# Nothing writes to the system while it runs, so a power cut can't damage it. To change something:
+#   sudo mount -o remount,rw /    (or /boot/firmware), and restart when you're done
+proc                  /proc                       proc   defaults                     0 0
+# Not checked: only one partition is at a time, so the start could end up waiting for /home
+PARTUUID=DISK-01      /boot/firmware              vfat   ro,nofail                    0 0
+PARTUUID=DISK-02      /                           ext4   ro,noatime                   0 1
+# Lodestone, its settings and recordings, and the little that the system has to remember. Without
+# it, SSH still works: after a repair, if Linux tries one.
+PARTUUID=DISK-03      /home                       ext4   noatime,errors=remount-ro,nofail,x-systemd.device-timeout=20s  0 2
+# Forgotten when the power goes
+tmpfs                 /var/log                    tmpfs  nosuid,nodev,mode=755,size=50M   0 0
+tmpfs                 /var/tmp                    tmpfs  nosuid,nodev,mode=1777,size=50M  0 0
+tmpfs                 /var/lib/NetworkManager     tmpfs  nosuid,nodev,mode=700,size=5M    0 0
+tmpfs                 /var/lib/systemd/timesync   tmpfs  nosuid,nodev,mode=755,size=1M    0 0

@@ -1,0 +1,16 @@
+[Unit]
+Description=Let /home use all of its partition
+# x-systemd.growfs in fstab would do this too, but the whole start would wait for /home with it
+DefaultDependencies=no
+Requires=home.mount
+After=home.mount
+Before=lodestone.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/systemd/systemd-growfs /home
+
+[Install]
+WantedBy=home.mount

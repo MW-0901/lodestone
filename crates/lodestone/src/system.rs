@@ -141,6 +141,28 @@ pub fn go_real_time(priority: i32) -> io::Result<()> {
     }
 }
 
+/// Waits until everything written to the disk that `folder` is on is really there. Linux alone
+/// would keep it in memory for up to half a minute, and robots are switched off, not shut down.
+pub fn to_disk(folder: &std::path::Path) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let folder = fs::File::open(folder)?;
+    // SAFETY: `folder` is open until the end of this function.
+    match unsafe { libc::syncfs(folder.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Writes a file whole or not at all. It's on the disk when this returns.
+pub fn write_whole(path: &std::path::Path, content: &[u8]) -> io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let part = path.with_file_name(format!(".{name}.part"));
+    fs::write(&part, content)?;
+    fs::File::open(&part)?.sync_all()?;
+    fs::rename(&part, path)?;
+    path.parent().map_or(Ok(()), to_disk)
+}
+
 /// CPU temperature in Celsius, or 0 if unknown.
 pub fn cpu_temp() -> f64 {
     let text = fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").unwrap_or_default();

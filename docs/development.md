@@ -15,6 +15,8 @@ Lodestone and Lodestar are written in Rust.
 | `crates/lodestar-core/` | What Lodestar does: finding devices, SSH, installing and testing |
 | `driver/` | Patch for Raspberry Pi's OV9281 driver, a Makefile that applies it, and what loads it |
 | `tools/device-build/` | Builds what goes on the Pi |
+| `tools/device-image/` | Makes the image for a Luma, and starts it in QEMU with a pretend camera |
+| `tools/rpiboot-build/` | Builds Raspberry Pi's rpiboot, for flashing a Luma |
 | `tools/fake-cameras/` | Pretend cameras, to test config sync |
 | `tools/licenses/` | Lists the licenses of everything built into the programs |
 | `tools/ci/`, `.github/workflows/` | Automatic tests and releases |
@@ -42,6 +44,8 @@ tools/device-build/build.sh      # slow the first time
 LODESTAR_DEVICE_PROGRAM=target/device/aarch64-unknown-linux-gnu/release/lodestone \
     cargo run -p lodestar
 ```
+
+To flash a Luma, also run `tools/rpiboot-build/build.sh`, and set `LODESTAR_RPIBOOT=target/rpiboot`.
 
 ### Testing on a real device
 
@@ -89,6 +93,9 @@ web libraries and C or C++ code aren't found by themselves, so add those to the 
 
 GitHub tests every push to `main` and every pull request, on x86-64 and arm64, and builds both
 programs. The result is under **Actions**, as `package`: Lodestar with the program it installs.
+
+For a release, or with **Run workflow** under **Actions**, it also makes the [Luma image](luma.md),
+starts it in QEMU, and checks that Lodestone finds a tag.
 
 Nothing there has a camera, so run the [bench tests](bench-tests.md) on a real one before a release.
 

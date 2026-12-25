@@ -1,0 +1,8 @@
+
+# ---- Lodestone ----
+[all]
+camera_auto_detect=0
+dtoverlay=ov9281,cam0
+# Robots can't have their own wireless at FRC events
+dtoverlay=disable-wifi
+dtoverlay=disable-bt

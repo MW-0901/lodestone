@@ -1,0 +1,10 @@
+#!/bin/sh
+# The image's last partition is small. This makes it as big as the storage allows, the first time.
+# It changes one sector of the disk, which is written completely or not at all.
+root=$(findmnt -no SOURCE /)
+disk=/dev/$(lsblk -no PKNAME "$root")
+# The disk's partitions come and go for a moment after it
+said=$(growpart "$disk" 3 2>&1) && exec udevadm settle --timeout=20
+case $said in NOCHANGE*) exit 0 ;; esac
+echo "$said" >&2
+exit 1

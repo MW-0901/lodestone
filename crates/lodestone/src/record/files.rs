@@ -1,6 +1,6 @@
 //! The recorder's thread: compresses and writes, so that the pipeline never waits for the disk.
 use super::format::{DETECTIONS, FRAMES, ROBOT, SYSTEM_OS, SYSTEM_PIPELINE, header};
-use crate::system::mono;
+use crate::system::{mono, to_disk};
 use flate2::{Compression, write::GzEncoder};
 use serde_json::{Value, json};
 use std::fs::{self, File};
@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, SystemTime};
 
-/// Written out this often, so that a run that dies is readable up to then.
+/// On the disk this often: robots are switched off, not shut down.
 const SYNC_S: f64 = 2.0;
 /// New files this often.
 const PART_S: f64 = 600.0;
@@ -147,6 +147,7 @@ impl Writer {
                     next_sync = now + SYNC_S;
                     self.streams.iter_mut().try_for_each(|s| s.to.flush())?;
                     self.system.flush()?;
+                    to_disk(&self.folder)?;
                 }
                 if now >= next_tidy {
                     next_tidy = now + TIDY_S;
@@ -223,7 +224,8 @@ impl Writer {
         entry["dir"] = format!("sessions/{}", id.to_string_lossy()).into();
         let index = self.root.join("index.jsonl");
         let mut index = File::options().create(true).append(true).open(index)?;
-        writeln!(index, "{entry}")
+        writeln!(index, "{entry}")?;
+        to_disk(&self.folder)
     }
 
     /// Keep the data folder within its limit, and the disk from filling up.

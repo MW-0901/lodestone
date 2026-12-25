@@ -1,0 +1,4 @@
+# Raspberry Pi's kernel can't use QEMU's disk and network by itself
+for m in virtio_ring virtio_core virtio_mmio virtio_blk virtio_net; do
+	insmod /qemu/$m.ko
+done

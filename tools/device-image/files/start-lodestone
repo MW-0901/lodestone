@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts Lodestone when the camera gets power. It leaves the same files as when Lodestar starts
+# it, so Lodestar can stop and update this one too.
+set -e
+cd "$HOME/.lodestar"
+touch bench-lease
+echo $$ > page.pid
+exec "$HOME/.lodestar/lodestone" serve --bench-lease "$HOME/.lodestar/bench-lease" > page.log 2>&1

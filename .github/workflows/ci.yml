@@ -117,6 +117,54 @@ jobs:
           path: target/release/lodestar
           if-no-files-found: error
           retention-days: 7
+      - name: Build rpiboot
+        run: CONTAINER_ENGINE=docker tools/rpiboot-build/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rpiboot
+          path: target/rpiboot/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Big and slow, so only for releases and when someone asks for it under Actions
+  image:
+    name: Image for the Luma
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: device
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lodestone-aarch64
+          path: built
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman qemu-user-static binfmt-support qemu-system-arm qemu-utils xz-utils
+      - name: Install Rust
+        run: tools/ci/rust.sh
+      - name: Get NAPA
+        run: crates/napa/fetch-napa.sh
+      - name: Make the image
+        run: tools/device-image/build.sh built/lodestone
+      - name: Start it, and look for a tag
+        run: tools/device-image/test/check.sh
+      - name: Pack it
+        run: |
+          mkdir target/packed
+          xz -T0 -6 -c target/image/lodestone.img > "target/packed/lodestone-$(tools/ci/version.sh)-luma.img.xz"
+          ls -l target/packed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: target/packed/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   package:
     name: Package
@@ -132,7 +180,7 @@ jobs:
         with:
           path: built
       - name: Package
-        run: tools/ci/package.sh built/lodestar-x86_64/lodestar built/lodestone-aarch64/lodestone
+        run: tools/ci/package.sh built/lodestar-x86_64/lodestar built/lodestone-aarch64/lodestone built/rpiboot
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package

@@ -6,7 +6,7 @@ const NAV = [
   ["All devices", [
     ["devices", "Devices", "M2 2H14V7H2ZM2 9H14V14H2ZM4.5 4.5H4.6M4.5 11.5H4.6", 1],
     ["add", "Add over the network", "M2 6C5 3 11 3 14 6M4.5 9C6.5 7 9.5 7 11.5 9M8 12.5V12.6", 1],
-    ["usb", "Flash a Luma", "M9 1L3 9H7.5L7 15L13 7H8.5Z"],
+    ["usb", "Flash a Luma", "M9 1L3 9H7.5L7 15L13 7H8.5Z", 1],
     ["config", "Config", "M4 2V10M4 14A2 2 0 1 0 4 10A2 2 0 1 0 4 14M12 6A2 2 0 1 0 12 2A2 2 0 1 0 12 6M12 6C12 9 8 9 4 10", 1],
     ["match", "Ready for a match?", "M2 8.5L6 12.5L14 4", 1],
     ["results", "Bench results", "M2 3H14V13H2ZM2 6.5H14M6 3V13", 1],
@@ -22,14 +22,13 @@ const NAV = [
     ["guide", "Setup guide", "M3 14V2L13 5L3 8"],
     ["page", "Camera page", "M1 3H15V13H1ZM1 6H15M3 4.5H3.1", 1],
     ["software", "Software", "M8 2V10M5 7L8 10L11 7M2 13H14", 1],
-    ["backup", "Settings backup", "M3 2H11L13 4V14H3ZM5 2V6H10V2M5 14V9H11V14"],
     ["recordings", "Recordings", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"],
     ["logs", "Logs", "M3 2H13V14H3ZM5.5 5H10.5M5.5 8H10.5M5.5 11H8.5"]]],
 ];
 const HELP = {
   devices: "The Lodestone devices you've added, and others found on your network.",
   add: "For a Raspberry Pi 5 running stock Pi OS with SSH turned on.",
-  usb: "Will write Lodestone onto a Luma over USB-C.",
+  usb: "Writes Lodestone onto a Luma over USB-C.",
   config: "Keeps the settings of all your cameras the same as a git repository, such as your robot code.",
   match: "What to look at before the robot goes on the field.",
   results: "Every test you've run on every device, newest first.",
@@ -43,7 +42,6 @@ const HELP = {
   guide: "Will walk you through setting up a new device.",
   page: "The page this camera hosts itself: live view, calibration and tuning.",
   software: "The Lodestone program on this device.",
-  backup: "Will copy settings to a replacement device, or put back an earlier version.",
   recordings: "Will download sessions saved on this device.",
   logs: "Will show what this device has been doing.",
 };
@@ -164,7 +162,7 @@ function drawNav() {
     const title = group === "All devices" || !S.who ? group : group === "Manage" ? `Manage ${nameFor(S.who)}` : `Bench tests on ${nameFor(S.who)}`;
     return el("div", {}, el("h3", {}, title), items.map(([page, name, icon, built]) => {
       const run = TESTS[page] && lastRun(page);
-      const mark = !built ? ["dim", "Soon"] : run ? (run.passed ? ["good", "Passed"] : ["bad", "Failed"]) : ["", ""];
+      const mark = !built ? ["dim", "Soon"] : page === "usb" ? ["warn", "Untested"] : run ? (run.passed ? ["good", "Passed"] : ["bad", "Failed"]) : ["", ""];
       return el("button", { onclick: () => go(page), "aria-current": S.page === page ? "page" : null },
         el("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, el("path", { d: icon })),
         el("span", {}, name), el("span", { class: `small ${mark[0]}` }, mark[1]));
@@ -362,6 +360,8 @@ const PAGES = {
       el("details", { open: !!S.form.key }, el("summary", {}, "Use a key file instead"), field("key", "", { "aria-label": "Key file", placeholder: "/home/you/.ssh/id_ed25519" })),
       el("button", { class: "go", disabled: busy }, busy ? "Connecting…" : "Connect"));
   },
+
+  usb: () => flashPage(),
 
   results() {
     if (!S.runs.length) return p("soft", "No results yet. Run a bench test and it shows up here.");

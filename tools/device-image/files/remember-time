@@ -1,0 +1,13 @@
+#!/bin/sh
+# There may be no battery for the clock and no internet on a robot, so time would start over.
+# systemd-timesyncd could do this too, but the whole start would wait for /home with it.
+last=/home/.system/last-time
+if [ "${1:-}" = restore ]; then
+    then=$(stat -c %Y $last 2> /dev/null) || exit 0
+    [ "$then" -le "$(date +%s)" ] || date -s "@$then" > /dev/null
+    exit 0
+fi
+while :; do
+    touch $last
+    sleep 10
+done

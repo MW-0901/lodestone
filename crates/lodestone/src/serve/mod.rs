@@ -32,7 +32,7 @@ mod sync;
 use crate::charuco::Board;
 use crate::lens_calibration;
 use crate::mount_calibration::{EXAMPLE_RIG, Rig};
-use crate::system;
+use crate::system::{self, write_whole};
 pub(crate) use history::History;
 use http::{Reply, Request};
 use jobs::Jobs;
@@ -186,8 +186,12 @@ impl App {
         let supervisor = Supervisor::new(command, enabled, o.bench, lease, logs.clone());
         let supervisor = Arc::new(supervisor);
         let hears = supervisor.clone();
+        let history = History::new(store.clone());
+        if let Err(e) = history.recover() {
+            logs.note(&format!("the settings' history may be damaged: {e}"));
+        }
         Ok(Self {
-            history: History::new(store.clone()),
+            history,
             jobs: Arc::new(Jobs::new(supervisor.clone(), logs.clone())),
             live: Live::listen(move |status| hears.heard(status))?,
             cpu: Cpu::watch(),
@@ -409,7 +413,7 @@ impl App {
         }
         let path = self.rig_path();
         let text = serde_json::to_string_pretty(rig).unwrap_or_default();
-        std::fs::write(&path, text + "\n").map_err(|e| Reply::error(500, e))?;
+        write_whole(&path, (text + "\n").as_bytes()).map_err(|e| Reply::error(500, e))?;
         let frames = body["frames"].as_u64().unwrap_or(150).to_string();
         let path = path.to_string_lossy();
         let args = ["calibrate-mount", &path, "--json", "--frames", &frames];
@@ -549,9 +553,7 @@ impl App {
             let dir = &self.store.layout_dirs()[0];
             std::fs::create_dir_all(dir)?;
             // Whole or not at all: the pipeline may be reading it
-            let part = dir.join(format!(".{name}.part"));
-            std::fs::write(&part, content)?;
-            std::fs::rename(part, dir.join(&name))
+            write_whole(&dir.join(&name), content.as_bytes())
         };
         let _one = self.changing.lock().unwrap_or_else(|e| e.into_inner());
         save().map_err(|e: std::io::Error| Reply::error(500, e))?;

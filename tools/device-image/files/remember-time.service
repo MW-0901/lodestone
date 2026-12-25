@@ -1,0 +1,13 @@
+[Unit]
+Description=Go on from the last known time
+RequiresMountsFor=/home
+# Recordings are named after the time
+Before=lodestone.service
+
+[Service]
+ExecStartPre=/usr/local/bin/remember-time restore
+ExecStart=/usr/local/bin/remember-time
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target home.mount

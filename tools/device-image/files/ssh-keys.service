@@ -1,0 +1,13 @@
+[Unit]
+Description=This camera's SSH keys
+# Not After=home.mount, which may never come. The program waits for a minute
+Wants=home.mount
+Before=ssh.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/ssh-keys
+
+[Install]
+WantedBy=ssh.service

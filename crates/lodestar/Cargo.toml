@@ -13,6 +13,6 @@ workspace = true
 tauri-build = "2.8.1"
 
 [dependencies]
-lodestar-core = { path = "../lodestar-core" }
+lodestar-core = { path = "../lodestar-core", features = ["udisks"] }
 serde = { version = "1", features = ["derive"] }
 tauri = "2.13.1"

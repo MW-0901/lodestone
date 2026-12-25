@@ -1,0 +1,15 @@
+[Unit]
+Description=Give /home the rest of the storage
+DefaultDependencies=no
+After=tmp.mount systemd-udevd.service
+# The check of /home also waits, see customize.sh
+Before=home.mount shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/grow-home
+
+[Install]
+WantedBy=home.mount

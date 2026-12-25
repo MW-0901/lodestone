@@ -16,7 +16,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -63,14 +62,8 @@ fn link_path(store: &SettingsStore) -> PathBuf {
 
 /// Whole or not at all, and on the disk when it returns.
 fn write_whole(path: &Path, text: &[u8]) -> Result<(), String> {
-    let write = || {
-        let part = path.with_extension("part");
-        let mut file = fs::File::create(&part)?;
-        file.write_all(text)?;
-        file.sync_all()?;
-        fs::rename(&part, path)
-    };
-    write().map_err(|e: std::io::Error| format!("can't save {}: {e}", path.display()))
+    crate::system::write_whole(path, text)
+        .map_err(|e| format!("can't save {}: {e}", path.display()))
 }
 
 fn serial() -> String {

@@ -7,6 +7,7 @@ pub mod config;
 pub mod control;
 pub mod device;
 pub mod discover;
+pub mod flash;
 pub mod repo;
 pub mod ssh;
 pub mod store;

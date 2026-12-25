@@ -1,0 +1,9 @@
+# Changes a Raspberry Pi OS image (Debian 13) and builds drivers for it, with the compiler its kernel was built with.
+FROM --platform=linux/amd64 docker.io/library/debian:trixie
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        bzip2 ca-certificates cpio curl device-tree-compiler e2fsprogs fdisk fuse2fs gcc-14-aarch64-linux-gnu \
+        libc6-arm64-cross make mtools patch xz-utils \
+    && ln -s aarch64-linux-gnu-gcc-14 /usr/bin/aarch64-linux-gnu-gcc \
+    && rm -rf /var/lib/apt/lists/*
+# The kernel's own build tools are ARM programs
+ENV QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-

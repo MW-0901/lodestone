@@ -1,0 +1,54 @@
+/* Added to the device tree of QEMU's generic ARM computer: the pretend camera. */
+/ {
+	model = "Raspberry Pi Compute Module 5 (pretend, in QEMU)";
+
+	fake_clock: fake-camera-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+
+	fake_power: fake-camera-power {
+		compatible = "regulator-fixed";
+		regulator-name = "fake-camera";
+	};
+
+	fake-camera {
+		compatible = "lodestone,fake-camera";
+
+		port {
+			fake_receiver: endpoint {
+				remote-endpoint = <&fake_sensor>;
+				data-lanes = <1 2>;
+			};
+		};
+
+		i2c {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* As in Raspberry Pi's ov9281 overlay */
+			ov9281@60 {
+				compatible = "ovti,ov9281";
+				reg = <0x60>;
+				clocks = <&fake_clock>;
+				clock-names = "xvclk";
+				avdd-supply = <&fake_power>;
+				dovdd-supply = <&fake_power>;
+				dvdd-supply = <&fake_power>;
+				rotation = <0>;
+				orientation = <2>;
+
+				port {
+					fake_sensor: endpoint {
+						remote-endpoint = <&fake_receiver>;
+						clock-lanes = <0>;
+						data-lanes = <1 2>;
+						clock-noncontinuous;
+						link-frequencies = /bits/ 64 <400000000>;
+					};
+				};
+			};
+		};
+	};
+};
