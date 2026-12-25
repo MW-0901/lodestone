@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Lodestone</title>
+<link rel="stylesheet" href="app.css"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect x=%224%22 y=%224%22 width=%228%22 height=%228%22 fill=%22%239e8d74%22/%3E%3C/svg%3E"/>
+</head>
+<body class="bg-surface-container-lowest text-silver-300 font-mono overflow-hidden h-screen flex flex-col antialiased text-[11px] tabular-nums">
+
+<!-- ======================= TOOLBAR ======================= -->
+<header class="h-9 w-full bg-surface border-b border-border flex items-center justify-between px-2.5 shrink-0 z-50">
+  <div class="flex items-center gap-2 overflow-hidden h-full min-w-0">
+    <div class="flex items-center gap-1.5 pr-2.5 border-r border-border h-full shrink-0">
+      <span class="dot bg-taupe-400"></span>
+      <span class="font-display font-semibold text-silver-200 text-xs">Lodestone</span>
+      <span class="text-slate-500 text-[10px]">//os</span>
+    </div>
+    <div class="hidden md:flex items-center gap-3 px-1 pr-6 text-slate-500 text-[10.5px] whitespace-nowrap overflow-hidden min-w-0" style="-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)">
+      <div class="flex items-center gap-1 text-silver-300"><span class="dot" id="tk-dot"></span><span id="tk-name">—</span></div>
+      <span class="text-slate-700">|</span>
+      <div><span id="tk-state" class="text-silver-300">offline</span></div>
+      <span class="text-slate-700">|</span>
+      <div title="Poses delivered to the robot per second (last 1 s): the end-to-end rate">pps <span class="text-sage-400 font-semibold text-[12px]" id="tk-pps">—</span> <span class="text-slate-600">· lat</span> <span class="text-silver-300" id="tk-lat" title="Pose latency: capture → sent to the robot, p50 (p99 in the dashboard tile)">—</span> <span class="text-slate-600">· fps</span> <span class="text-slate-500" id="tk-fps">—</span></div>
+      <span class="text-slate-700">|</span>
+      <div>cpu <span class="text-silver-300" id="tk-temp">—</span></div>
+      <span class="text-slate-700">|</span>
+      <div class="flex items-center gap-1"><span id="tk-nt" class="text-slate-500">NT4</span><span class="text-silver-400" id="tk-server">—</span><span class="text-slate-500 text-[10px]" id="tk-offset"></span></div>
+    </div>
+  </div>
+  <div class="flex items-center gap-2 h-full shrink-0">
+    <div id="hd-calib" class="hidden items-center gap-1.5 px-2 py-0.5 bg-[#171b1f] border border-slate-700 text-[10px]">
+      <span class="w-1 h-1 bg-taupe-400"></span>
+      <span class="text-silver-400">Lens uncalibrated<span class="hidden 2xl:inline"> (80° nominal)</span></span>
+      <button class="border border-slate-600/70 hover:border-slate-500 hover:text-silver-200 px-1 text-taupe-300 text-[9.5px] ml-1" onclick="go('calib')">Calibrate →</button>
+    </div>
+    <div id="hd-restart" class="hidden items-center gap-1.5 px-2 py-0.5 bg-[#1f1a17] border border-rust-500/60 text-[10px]">
+      <span class="w-1 h-1 bg-rust-400"></span>
+      <span class="text-silver-300">Restart needed</span>
+      <button class="border border-rust-500/60 hover:text-silver-200 px-1 text-rust-400 text-[9.5px] ml-1" onclick="pipeline('restart')">Restart pipeline</button>
+    </div>
+    <div id="hd-pending" class="hidden lg:flex items-center gap-1 px-1.5 py-0.5 bg-surface-container border border-slate-700 text-slate-400 text-[10px]">
+      <span class="w-1 h-1 bg-taupe-500"></span><span>Pending (<span id="hd-pending-n">0</span>)</span>
+      <button class="ml-1 text-slate-500 hover:text-silver-300" title="Discard pending changes" onclick="discardPending()">✕</button>
+    </div>
+    <div class="h-3.5 w-px bg-border mx-0.5"></div>
+    <input id="commit-msg" class="hidden md:block h-6 w-40 xl:w-64 bg-surface-container-lowest border border-border px-2 text-[10.5px] text-silver-300 placeholder:text-slate-600 focus:outline-none focus:border-slate-500" placeholder="Commit message (optional)" maxlength="200" onkeydown="if (event.key === 'Enter') commit()"/>
+    <div class="flex">
+      <button class="btn btn-primary" id="btn-commit" onclick="commit()" disabled title="Save and commit to the config history"><span data-icon="save" class="icon-sm"></span><span>Commit</span></button>
+      <button class="btn btn-primary !border-l-0 !px-1.5" id="cfg-btn" onclick="toggleCfg()" title="Branches and history of the settings and field layouts"><span class="text-slate-400">⑂</span><span id="cfg-branch" class="max-w-[7rem] truncate">—</span><span class="dot bg-taupe-400" id="cfg-dirty-dot" style="display:none" title="Uncommitted changes"></span><span class="text-slate-500">▾</span></button>
+    </div>
+    <button class="btn" onclick="toggleAdv()" title="Show advanced settings"><span>Adv</span><span class="dot bg-slate-600" id="adv-indicator"></span></button>
+    <button class="btn" id="lock-btn" onclick="toggleLock()" title="Competition lock: rejects all changes"><span data-icon="lock_open" class="icon-sm" id="lock-icon"></span><span class="hidden sm:inline" id="lock-label">Unlocked</span></button>
+  </div>
+</header>
+
+<div id="toast" class="hidden fixed top-11 right-3 z-[60] max-w-md px-3 py-2 border text-[11px] bg-surface-container-high"></div>
+<!-- config history (git) dropdown, filled by renderCfg() -->
+<div id="cfg-panel" class="hidden fixed top-10 right-2 z-[55] w-[min(460px,calc(100vw-1rem))] max-h-[80vh] overflow-y-auto custom-scrollbar bg-surface-container-high border border-border shadow-xl text-[11px]"></div>
+
+<div class="flex-1 flex overflow-hidden">
+  <!-- ======================= NAV RAIL ======================= -->
+  <nav class="w-9 bg-surface border-r border-border flex flex-col justify-between items-center py-2 shrink-0 z-40">
+    <div class="flex flex-col gap-1 w-full items-center" id="nav"></div>
+    <div class="text-[9px] text-slate-600 [writing-mode:vertical-rl] rotate-180" id="nav-version">v—</div>
+  </nav>
+
+  <main class="flex-1 flex flex-col overflow-hidden bg-surface">
+    <!-- ======================= DASHBOARD ======================= -->
+    <!-- Only what's needed to plug Lodestone into a robot: is it working, is it
+         reaching the robot, does its pose agree with the robot's. Tuning lives
+         on the Camera / Pipeline tuning pages; details in telemetry. -->
+    <div class="flex-1 flex flex-col overflow-y-auto custom-scrollbar" id="view-dash">
+      <div class="p-3 space-y-3 max-w-[1600px] w-full">
+        <!-- verdict -->
+        <div id="dash-verdict" class="border px-3 py-2 flex items-center justify-between gap-3 text-[12px]">
+          <div class="flex items-center gap-2 min-w-0"><span class="dot shrink-0" id="dash-verdict-dot"></span><span class="font-medium text-silver-200" id="dash-verdict-text">Waiting for the pipeline…</span></div>
+          <div class="flex items-center gap-2 shrink-0" id="dash-verdict-act"></div>
+        </div>
+        <div id="dash-notes" class="hidden text-[10.5px] text-slate-400 space-y-0.5"></div>
+
+        <!-- checks -->
+        <div class="grid grid-cols-2 xl:grid-cols-4 gap-3" id="dash-checks">
+          <div class="card p-2.5 space-y-1" id="chk-cam"></div>
+          <div class="card p-2.5 space-y-1" id="chk-robot"></div>
+          <div class="card p-2.5 space-y-1" id="chk-poses"></div>
+          <div class="card p-2.5 space-y-1" id="chk-match"></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          <!-- camera -->
+          <section class="lg:col-span-5 card flex flex-col overflow-hidden">
+            <div class="h-7 px-3 bg-surface-container border-b border-border flex items-center justify-between text-[10px] gap-2">
+              <span class="font-medium text-silver-300">Camera</span>
+              <span class="text-slate-500 truncate" id="dash-cam-sub">—</span>
+            </div>
+            <!-- full 1280x800 sensor; the 300-row strip sits at its real rows -->
+            <div class="p-2 bg-surface-container-lowest">
+              <div class="relative aspect-[1280/800] border border-border-subtle" style="background-image: linear-gradient(to right, #1a1d21 1px, transparent 1px), linear-gradient(to bottom, #1a1d21 1px, transparent 1px); background-size: 6.25% 10%;">
+                <div id="strip-band" class="absolute inset-x-0 border-y border-dashed border-slate-600/80 bg-black transition-[top] duration-75" style="top:31.25%;height:37.5%">
+                  <img id="preview" class="w-full h-full object-fill block" alt=""/>
+                  <div class="absolute -top-4 left-1 text-[9px] text-slate-500 whitespace-nowrap" id="strip-label"></div>
+                </div>
+                <div id="no-preview" class="absolute inset-0 flex items-center justify-center text-slate-600 text-[10px] pointer-events-none">Waiting for the pipeline…</div>
+              </div>
+            </div>
+            <div class="px-3 py-2 text-[10.5px] text-slate-500 space-y-1">
+              <div id="dash-tags">—</div>
+              <div class="text-[10px] text-slate-600">The box is the full sensor; the strip is the 300-row window Lodestone reads, following the tags. Brightness and exposure: <a class="underline hover:text-silver-300 cursor-pointer" onclick="go('cam')">Camera</a>.</div>
+            </div>
+          </section>
+          <!-- field -->
+          <section class="lg:col-span-7 card flex flex-col overflow-hidden">
+            <div class="h-7 px-3 bg-surface-container border-b border-border flex items-center justify-between text-[10px] gap-2">
+              <span class="font-medium text-silver-300 whitespace-nowrap">Field <span id="field-note" class="text-slate-500 font-normal">· blue-alliance origin</span></span>
+              <div class="flex items-center gap-3 whitespace-nowrap">
+                <span class="flex items-center gap-1 text-taupe-400"><span class="w-2 h-2 border border-taupe-400 bg-taupe-500/30 inline-block"></span>Lodestone</span>
+                <span class="flex items-center gap-1 text-sage-400"><span class="w-2 h-2 border border-dashed border-sage-500 inline-block"></span>Robot</span>
+              </div>
+            </div>
+            <!-- grows to the camera panel's height on wide screens -->
+            <div class="relative bg-surface-container-lowest h-[min(46vh,420px)] min-h-[220px] lg:h-auto lg:flex-1">
+              <canvas id="field" class="absolute inset-2 block" style="width:calc(100% - 1rem);height:calc(100% - 1rem)"></canvas>
+            </div>
+            <div class="px-3 py-2 grid grid-cols-3 gap-2 text-[10.5px] border-t border-border-subtle">
+              <div><span class="text-slate-500">X</span> <span class="text-silver-200 text-[13px] mono-num" id="pose-x">—</span> <span class="text-slate-600">m</span></div>
+              <div><span class="text-slate-500">Y</span> <span class="text-silver-200 text-[13px] mono-num" id="pose-y">—</span> <span class="text-slate-600">m</span></div>
+              <div><span class="text-slate-500">Heading</span> <span class="text-silver-200 text-[13px] mono-num" id="pose-th">—</span><span class="text-slate-600">°</span></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- tracker state over the last 10 s, full width -->
+        <section class="card px-3 py-2 space-y-1">
+          <div class="flex items-center justify-between gap-3 text-[10px]">
+            <span class="font-medium text-silver-300">Tracker state <span class="text-slate-500 font-normal">· last 10 s</span></span>
+            <div class="flex flex-wrap gap-3 text-[9.5px] text-slate-500"><span><span class="dot bg-taupe-400"></span> tracking</span><span><span class="dot bg-slate-500"></span> coasting</span><span><span class="dot bg-sage-500"></span> re-acquire</span><span><span class="dot bg-rust-400"></span> sweep</span></div>
+          </div>
+          <div class="flex h-4 w-full bg-surface-container-lowest" id="timeline" title="Tracker state, last 10 s"></div>
+          <div class="flex justify-between text-[8.5px] text-slate-600"><span>−10 s</span><span>now</span></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 3D pose view (pose3d.js) -->
+    <div class="hidden flex-1 relative overflow-hidden bg-[#101215]" id="view-3d"></div>
+
+    <!-- settings pages are built by app.js; pages whose settings change the image
+         (FEED_PAGES in app.js) show the live strip pinned above them -->
+    <div class="hidden flex-1 flex flex-col overflow-hidden" id="view-pages">
+      <div id="page-feed" class="hidden shrink-0 border-b border-border bg-[#101215]">
+        <div class="h-7 px-3 bg-surface-container border-b border-border flex items-center justify-between text-[10px] gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="dot" id="feed-dot"></span>
+            <span class="font-medium text-silver-300 whitespace-nowrap">Live camera</span>
+            <span class="text-slate-500 truncate" id="feed-sub">—</span>
+          </div>
+          <div class="flex items-center gap-2 whitespace-nowrap">
+            <span class="text-slate-500" title="From the preview frames, updated every second. Clipped = share of pixels at 250 or above: lower exposure or gain if it's more than a few %.">brightness <span class="text-silver-300" id="feed-mean">—</span> · clipped <span class="text-silver-300" id="feed-clip">—</span></span>
+            <span class="text-slate-700">|</span>
+            <span class="text-slate-500">15 fps preview</span>
+            <button id="feed-pin" class="btn !py-0 !text-[10px]" onclick="togglePin()" title="Hold the strip still while tuning (the tracker stops moving it). Turn off before driving.">Pin strip</button>
+          </div>
+        </div>
+        <div class="relative flex justify-center bg-surface-container-lowest p-2">
+          <img id="page-preview" class="block w-full max-w-[1200px] max-h-[280px] object-contain bg-black" alt="Live strip"/>
+          <div id="feed-none" class="absolute inset-0 flex items-center justify-center text-slate-600 text-[10px] pointer-events-none">Waiting for the pipeline…</div>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto custom-scrollbar" id="pages-content"></div>
+    </div>
+  </main>
+</div>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+<script type="module" src="pose3d.js"></script>
+</body>
+</html>

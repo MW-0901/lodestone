@@ -1,0 +1,54 @@
+# Lodestone
+
+**AprilTag localization for FRC at about 350 poses per second.**
+
+Most tag cameras read the whole image every time. Lodestone reads only a full-width strip of it,
+1280×300 pixels, and moves that strip to follow the tags. The camera spends its time on the rows
+that matter, so your robot gets a new pose about every 3 ms.
+
+- **Fast:** 354 frames per second on a Raspberry Pi 5, and a pose from nearly every one while a tag
+  is in view.
+- **Simple to read:** poses arrive over NetworkTables as a standard `Pose2d`, stamped with the time
+  the picture was taken. There's a quicker UDP copy if you want it.
+- **Easy to keep the same:** the settings of all your cameras can live in a git repository, such as
+  your robot code. Lodestar notices when a camera is different, and offers to sync it.
+- **Easy to check:** Lodestar, the desktop app, installs Lodestone, starts and stops it, and tests
+  each part of it on the bench.
+
+## Status
+
+Lodestone is in development, and there are no releases yet.
+
+| | |
+|---|---|
+| Raspberry Pi 5 with an OV9281 camera | Works |
+| Luma P2 | Planned; not tried yet |
+| Poses over NetworkTables and UDP | Work on the bench; not tried on a robot yet |
+| Pose accuracy | Not measured yet |
+| Lodestar on Linux | Works |
+| Lodestar on Windows and macOS | Planned |
+
+## Get started
+
+1. [Set up a Raspberry Pi](docs/setup.md). For now, that includes building the camera driver and
+   Lodestar yourself.
+2. Press **Start in bench mode**, hold up a tag, and watch the poses on the camera page.
+3. Run the [bench tests](docs/bench-tests.md).
+4. [Read the poses](docs/protocol.md) in your robot code.
+
+## Documentation
+
+| | |
+|---|---|
+| [Setup](docs/setup.md) | From a blank Raspberry Pi to poses, and calibration |
+| [Bench tests](docs/bench-tests.md) | What each test checks, and what to do when one fails |
+| [Robot protocol](docs/protocol.md) | NetworkTables topics and the UDP packet |
+| [How it works](docs/how-it-works.md) | From strip to pose, strip timing, and measured speed |
+| [Development](docs/development.md) | Repository layout, building and testing |
+
+## License
+
+GPL-3.0-only (see [LICENSE](LICENSE)), as the [NAPA](crates/napa/licenses/napa/NOTICE) tag
+detector requires. The camera driver patch in `driver/` is GPL-2.0-only, like the Linux driver it
+changes. The licenses of the libraries Lodestone builds in are in `crates/napa/licenses/` and
+`crates/nt/licenses/`, and those of the fonts and web libraries are next to them.

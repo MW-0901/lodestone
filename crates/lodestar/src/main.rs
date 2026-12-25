@@ -1,0 +1,283 @@
+//! The Lodestar window. Everything it does to devices is in `lodestar-core`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use lodestar_core::{Result, bench, config, control, device, discover, repo, store::Store};
+use serde::Serialize;
+use std::sync::OnceLock;
+use tauri::{AppHandle, Manager, State};
+
+#[derive(Serialize)]
+struct Listed {
+    name: String,
+    host: String,
+    page_url: String,
+}
+
+/// A file for devices, shipped next to the app.
+fn shipped(app: &AppHandle, name: &str, instead: &str) -> Result<Vec<u8>> {
+    let path = match std::env::var_os(instead) {
+        Some(p) => p.into(),
+        None => {
+            let beside = std::env::current_exe().map(|p| p.with_file_name(name));
+            match beside {
+                Ok(p) if p.exists() => p,
+                _ => {
+                    let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+                    dir.join(name)
+                }
+            }
+        }
+    };
+    std::fs::read(&path).map_err(|e| {
+        let path = path.display();
+        format!("This copy of Lodestar is missing a file it installs ({path}: {e}).")
+    })
+}
+
+/// What this Lodestar installs. Read once: it's several MB.
+#[derive(Default)]
+struct Shipped(OnceLock<Result<device::Package>>);
+
+impl Shipped {
+    fn package(&self, app: &AppHandle) -> Result<&device::Package> {
+        let read = || {
+            let program = shipped(app, "lodestone-aarch64", "LODESTAR_DEVICE_PROGRAM")?;
+            Ok(device::Package::new(program))
+        };
+        self.0.get_or_init(read).as_ref().map_err(Clone::clone)
+    }
+}
+
+#[derive(Serialize)]
+struct Status {
+    #[serde(flatten)]
+    device: device::Status,
+    /// It has exactly what this Lodestar would install.
+    current: bool,
+}
+
+#[tauri::command]
+fn devices(store: State<Store>) -> Result<Vec<Listed>> {
+    let all = store.devices()?.into_iter();
+    Ok(all
+        .map(|d| Listed {
+            page_url: d.page_url(),
+            name: d.name,
+            host: d.host,
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn status(
+    app: AppHandle,
+    store: State<'_, Store>,
+    shipped: State<'_, Shipped>,
+    name: String,
+) -> Result<Status> {
+    let device = store.device(&name)?.status(&store).await?;
+    let ours = shipped.package(&app).ok().map(|p| &p.id);
+    let current = ours.is_some() && device.package.as_ref() == ours;
+    Ok(Status { device, current })
+}
+
+#[tauri::command]
+async fn add_device(store: State<'_, Store>, device: device::NewDevice) -> Result<String> {
+    Ok(device::add(&store, device).await?.name)
+}
+
+#[tauri::command]
+fn remove_device(store: State<Store>, name: String) -> Result<()> {
+    store.remove_device(&name)
+}
+
+#[tauri::command]
+async fn install(
+    app: AppHandle,
+    store: State<'_, Store>,
+    shipped: State<'_, Shipped>,
+    name: String,
+) -> Result<String> {
+    device::install(&store, &store.device(&name)?, shipped.package(&app)?).await
+}
+
+#[tauri::command]
+async fn start(app: AppHandle, store: State<'_, Store>, name: String, bench: bool) -> Result<()> {
+    let device = store.device(&name)?;
+    control::start(&store, &device, bench).await?;
+    if bench {
+        // Until it ends, or this app does.
+        tauri::async_runtime::spawn(async move {
+            control::hold_bench(&app.state::<Store>(), &device).await;
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn stop(store: State<'_, Store>, name: String) -> Result<()> {
+    control::stop(&store, &store.device(&name)?).await
+}
+
+#[tauri::command]
+async fn run_test(store: State<'_, Store>, name: String, test: String) -> Result<bench::Run> {
+    bench::run(&store, &store.device(&name)?, &test).await
+}
+
+#[tauri::command]
+fn runs(store: State<Store>) -> Result<Vec<bench::Run>> {
+    store.runs()
+}
+
+/// Machines on the network that could be added. Keeps searching until `stop_looking`.
+#[tauri::command(async)]
+fn nearby(store: State<Store>, finder: State<discover::Finder>) -> Result<discover::Nearby> {
+    finder.nearby(&store.devices()?)
+}
+
+#[tauri::command(async)]
+fn stop_looking(finder: State<discover::Finder>) {
+    finder.stop();
+}
+
+// ---- the repository of settings. Git runs as a program and can take a while, so nothing here
+// may hold up the window: commands that aren't `async fn` say `(async)`.
+
+/// `~/robot` and `~` as people type them.
+fn typed_path(app: &AppHandle, path: &str) -> Result<std::path::PathBuf> {
+    let path = path.trim();
+    let home = || app.path().home_dir().map_err(|e| e.to_string());
+    match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            Ok(home()?.join(rest.trim_start_matches(['/', '\\'])))
+        }
+        _ if path.is_empty() => Err("Say which folder it's in.".into()),
+        _ => Ok(path.into()),
+    }
+}
+
+#[tauri::command]
+async fn config_overview(store: State<'_, Store>) -> Result<config::Overview> {
+    config::overview(&store).await
+}
+
+#[tauri::command(async)]
+fn pick_repository(app: AppHandle, store: State<Store>, folder: String) -> Result<()> {
+    config::link(&store, &typed_path(&app, &folder)?)
+}
+
+#[tauri::command(async)]
+fn clone_repository(
+    app: AppHandle,
+    store: State<Store>,
+    url: String,
+    folder: String,
+) -> Result<()> {
+    config::clone(&store, url.trim(), &typed_path(&app, &folder)?)
+}
+
+#[tauri::command]
+fn forget_repository(store: State<Store>) -> Result<()> {
+    store.set_repository(None)
+}
+
+#[tauri::command(async)]
+fn fetch_repository(store: State<Store>) -> Result<bool> {
+    config::fetch(&store)
+}
+
+#[tauri::command(async)]
+fn push_branch(store: State<Store>, branch: String) -> Result<repo::Pushed> {
+    config::push(&store, &branch)
+}
+
+#[tauri::command]
+async fn sync_camera(store: State<'_, Store>, order: config::Order) -> Result<()> {
+    config::sync(&store, &order).await.map(|_| ())
+}
+
+#[tauri::command]
+async fn save_config(store: State<'_, Store>, save: config::Save) -> Result<String> {
+    config::save(&store, &save).await
+}
+
+#[tauri::command(async)]
+fn own_values(
+    store: State<Store>,
+    camera: String,
+    keys: Vec<String>,
+) -> Result<Vec<config::OwnValue>> {
+    config::own_values(&store, &camera, &keys)
+}
+
+#[tauri::command]
+async fn use_branch(
+    store: State<'_, Store>,
+    device: String,
+    branch: String,
+    expect: config::Values,
+) -> Result<()> {
+    config::use_branch(&store, &device, &branch, &expect)
+        .await
+        .map(|_| ())
+}
+
+#[tauri::command]
+async fn start_branch(store: State<'_, Store>, device: String, branch: String) -> Result<()> {
+    config::start_branch(&store, &device, &branch).await
+}
+
+#[tauri::command(async)]
+fn add_missing(store: State<Store>, branch: String) -> Result<String> {
+    config::add_missing(&store, &branch)
+}
+
+#[tauri::command]
+async fn create_config(
+    store: State<'_, Store>,
+    branch: String,
+    devices: Vec<String>,
+) -> Result<String> {
+    config::create(&store, &branch, &devices).await
+}
+
+fn main() {
+    tauri::Builder::default()
+        .manage(discover::Finder::default())
+        .manage(Shipped::default())
+        .setup(|app| {
+            let dir = match std::env::var_os("LODESTAR_DATA") {
+                Some(d) => d.into(),
+                None => app.path().app_data_dir()?,
+            };
+            app.manage(Store::open(dir)?);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            devices,
+            status,
+            add_device,
+            remove_device,
+            install,
+            start,
+            stop,
+            run_test,
+            runs,
+            nearby,
+            stop_looking,
+            config_overview,
+            pick_repository,
+            clone_repository,
+            forget_repository,
+            fetch_repository,
+            push_branch,
+            sync_camera,
+            save_config,
+            own_values,
+            use_branch,
+            start_branch,
+            add_missing,
+            create_config
+        ])
+        .run(tauri::generate_context!())
+        .expect("Lodestar couldn't start");
+}

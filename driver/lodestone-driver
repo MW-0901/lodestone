@@ -1,0 +1,31 @@
+#!/bin/sh
+# Load /home/lodestone/staged/ov9282.ko (the Lodestone strip-mode driver).
+# Installed as root at /usr/local/sbin/lodestone-driver; lodestone may run it with sudo.
+#
+# The driver can only be loaded ONCE per boot. rp1-cfe (the Pi 5 camera interface
+# driver) does not support a sensor being detached and attached again: on
+# 2026-11-10 unbinding the stock driver and loading this one hit a kernel BUG
+# ("Rejecting subdev ... (Already set!!)", then a double video_register_device in
+# cfe_async_complete). So:
+#   - the stock driver is blacklisted (/etc/modprobe.d/lodestone-ov9282.conf:
+#     "blacklist ov9282"), so the camera boots with no sensor driver attached;
+#   - this script refuses to run if any ov9282 module is already loaded.
+# To load a newer build: reboot, then run this again.
+# To go back to the stock driver: delete the blacklist file and reboot.
+set -eu
+SRC=/home/lodestone/staged/ov9282.ko
+
+if grep -q '^ov9282 ' /proc/modules; then
+    echo "an ov9282 driver is already loaded; the camera interface cannot swap" >&2
+    echo "sensor drivers safely. Reboot, then run this again." >&2
+    exit 1
+fi
+
+TMP=$(mktemp --suffix=.ko)
+trap 'rm -f "$TMP"' EXIT
+runuser -u lodestone -- cat "$SRC" > "$TMP"
+[ -s "$TMP" ] || { echo "staged module is empty" >&2; exit 1; }
+insmod "$TMP"
+echo "loaded"
+ls /sys/bus/i2c/drivers/ov9282 | grep -E '^[0-9]+-' || echo "warning: no camera bound to the driver" >&2
+dmesg | tail -n 8

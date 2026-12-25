@@ -1,0 +1,18 @@
+[package]
+name = "lodestar"
+description = "Desktop app to set up, test and look after Lodestone devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dependencies]
+lodestar-core = { path = "../lodestar-core" }
+serde = { version = "1", features = ["derive"] }
+tauri = "2.13.1"

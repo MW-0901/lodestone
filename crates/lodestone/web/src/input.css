@@ -1,0 +1,39 @@
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url(fonts/inter-400.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-display: swap; src: url(fonts/inter-500.woff2) format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url(fonts/inter-600.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url(fonts/jbmono-400.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-display: swap; src: url(fonts/jbmono-500.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 600; font-display: swap; src: url(fonts/jbmono-600.woff2) format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 500; font-display: swap; src: url(fonts/sg-500.woff2) format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 600; font-display: swap; src: url(fonts/sg-600.woff2) format("woff2"); }
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.icon { width: 15px; height: 15px; display: inline-block; vertical-align: middle; fill: currentColor; }
+.icon-sm { width: 12px; height: 12px; }
+.custom-scrollbar::-webkit-scrollbar { width: 4px; height: 4px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: #0d0f11; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #23282e; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #343c46; }
+input[type="range"] { -webkit-appearance: none; appearance: none; height: 4px; background: #23282e; }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 10px; background: #9ea5ad; border: 1px solid #262b31; cursor: pointer; }
+input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; background: #9ea5ad; border: 1px solid #262b31; cursor: pointer; border-radius: 0; }
+input[type="range"]:disabled::-webkit-slider-thumb { background: #495058; cursor: not-allowed; }
+.fld { @apply w-full bg-surface-container-lowest border border-border px-1.5 py-1 text-silver-300 text-[11px] font-mono focus:border-slate-500 focus:outline-none rounded-none; }
+.fld:disabled { @apply text-slate-500 cursor-not-allowed; }
+.fld.bad { border-color: #b0705a; }
+.btn { @apply px-2 py-1 bg-surface-container hover:bg-surface-container-high border border-border text-silver-300 hover:text-silver-200 text-[10px] inline-flex items-center gap-1 transition-colors; }
+.btn:disabled { @apply text-slate-600 hover:bg-surface-container cursor-not-allowed; }
+.btn-primary { @apply bg-[#22262c] hover:bg-[#2a3037] border-[#343c46] font-medium; }
+.chip { @apply px-1.5 py-0.5 border text-[9px] leading-tight whitespace-nowrap; }
+.card { @apply bg-surface-container border border-border; }
+.sec-title { @apply text-xs font-semibold text-silver-200 uppercase tracking-wider; }
+.dot { @apply w-1.5 h-1.5 inline-block shrink-0; }
+.kv { @apply flex items-center justify-between gap-2; }
+.mono-num { @apply font-display font-medium text-silver-200; }
+table.grid-t td, table.grid-t th { @apply border-b border-border-subtle px-1.5 py-1 text-right; }
+table.grid-t th { @apply text-slate-500 font-normal text-[10px]; }
+table.grid-t td:first-child, table.grid-t th:first-child { @apply text-left; }

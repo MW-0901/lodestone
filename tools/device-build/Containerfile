@@ -1,0 +1,29 @@
+# Cross-compiles Lodestone for the Raspberry Pi (64-bit Pi OS, Debian 12 or later).
+# Debian 12 has glibc 2.36, so programs built here run on it and on anything newer.
+FROM docker.io/library/debian:bookworm
+
+# gcc and libc6-dev are for build scripts, which run on the build machine.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates crossbuild-essential-arm64 curl gcc libc6-dev unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
+ARG RUST_VERSION=1.100.1
+ARG RUSTUP_VERSION=1.29.4
+ARG RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+RUN curl -fsSL --proto '=https' -o /tmp/rustup-init \
+        https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/x86_64-unknown-linux-gnu/rustup-init \
+    && echo "$RUSTUP_SHA256  /tmp/rustup-init" | sha256sum -c - \
+    && chmod +x /tmp/rustup-init \
+    && /tmp/rustup-init -y --no-modify-path --profile minimal \
+        --default-toolchain $RUST_VERSION --target aarch64-unknown-linux-gnu \
+    && rm /tmp/rustup-init
+
+# The C++ runtime is linked in, so the device needs only glibc and libgcc.
+ENV CARGO_BUILD_TARGET=aarch64-unknown-linux-gnu \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+    CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
+    LODESTONE_STATIC_LIBSTDCXX=1 \
+    CARGO_TARGET_DIR=/target
+WORKDIR /src

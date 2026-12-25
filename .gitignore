@@ -1,0 +1,20 @@
+# Tooling
+.cache/
+node_modules/
+
+# Claude Code session lock
+.claude/scheduled_tasks.lock
+
+# Build output
+build/
+.gradle/
+
+# Kernel module: fetched source and build products
+/driver/*
+!/driver/Makefile
+!/driver/lodestone-ov9282.patch
+!/driver/lodestone-ov9282.conf
+!/driver/lodestone-driver
+
+# Rust
+/target/

@@ -1,0 +1,24 @@
+[package]
+name = "lodestar-core"
+description = "What Lodestar does to devices: connect, install, test, remember results"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+getrandom = "0.3"
+lodestone-common = { path = "../common" }
+lodestone-nt = { path = "../nt" }
+mdns-sd = { version = "0.23.1", default-features = false }
+russh = { version = "0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "net", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

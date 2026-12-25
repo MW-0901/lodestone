@@ -1,0 +1,5 @@
+# A pretend camera: SSH, and Lodestone's page without a pipeline. See test.sh.
+FROM registry.fedoraproject.org/fedora:45
+RUN dnf -y -q install openssh-server git-core curl procps-ng && dnf clean all && ssh-keygen -A && useradd -m cam
+COPY start.sh /start.sh
+CMD ["sh", "/start.sh"]

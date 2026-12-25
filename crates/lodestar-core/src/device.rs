@@ -1,0 +1,261 @@
+//! Adding a device, putting the Lodestone program on it, and asking how it's doing.
+use crate::Result;
+use crate::control;
+use crate::ssh::{Login, Session};
+use crate::store::{Store, load_key};
+use russh::keys::PrivateKey;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Where Lodestar keeps the Lodestone program on a device, relative to the home folder.
+pub const PROGRAM: &str = ".lodestar/lodestone";
+/// Port of the page the camera hosts.
+pub const PAGE_PORT: u16 = 5800;
+const SHORT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Device {
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    /// Fingerprint seen when the device was added.
+    pub host_key: String,
+    /// A key the user picked, instead of Lodestar's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NewDevice {
+    pub name: String,
+    pub host: String,
+    #[serde(default = "ssh_port")]
+    pub port: u16,
+    pub user: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub key_path: Option<PathBuf>,
+}
+
+fn ssh_port() -> u16 {
+    22
+}
+
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Status {
+    pub board: String,
+    /// Version of the Lodestone program, if it's installed.
+    pub version: Option<String>,
+    /// The pipeline that sends poses is running.
+    pub running: bool,
+    /// It's running in bench mode.
+    pub bench: bool,
+    /// Why bench mode ended by itself: "match" or "alone".
+    pub bench_ended: Option<String>,
+    /// Which [`Package`] is installed, if the install finished.
+    pub package: Option<String>,
+    /// The camera's own page answers.
+    pub page: bool,
+}
+
+impl Device {
+    pub fn key(&self, store: &Store) -> Result<PrivateKey> {
+        match &self.key_path {
+            Some(p) => load_key(p),
+            None => store.key(),
+        }
+    }
+
+    pub async fn connect(&self, store: &Store) -> Result<Session> {
+        let key = self.key(store)?;
+        let known = Some(self.host_key.as_str());
+        Session::connect(&self.host, self.port, &self.user, Login::Key(&key), known).await
+    }
+
+    pub fn page_url(&self) -> String {
+        format!("http://{}:{PAGE_PORT}/", self.host)
+    }
+
+    pub async fn status(&self, store: &Store) -> Result<Status> {
+        let ssh = self.connect(store).await?;
+        let out = ssh.run(&status_command(), b"", SHORT).await;
+        ssh.close().await;
+        let mut status = parse_status(&out?.ok("Asking for its status")?);
+        let page = tokio::net::TcpStream::connect((self.host.as_str(), PAGE_PORT));
+        let page = tokio::time::timeout(Duration::from_secs(2), page).await;
+        status.page = matches!(page, Ok(Ok(_)));
+        Ok(status)
+    }
+}
+
+fn status_command() -> String {
+    // [l] keeps the search from finding itself.
+    format!(
+        "tr -d '\\0' < /proc/device-tree/model 2>/dev/null; echo; \
+         \"$HOME/{PROGRAM}\" version 2>/dev/null || echo; \
+         ps -eo args | grep -cE '[l]odestone\\.main|[l]odestone run' || true; \
+         cat \"$HOME/.lodestar/package\" 2>/dev/null || echo; \
+         curl -s -m 2 http://127.0.0.1:{PAGE_PORT}/api/pipeline || true"
+    )
+}
+
+fn parse_status(out: &str) -> Status {
+    let mut lines = out.lines().map(str::trim);
+    let board = lines.next().unwrap_or_default().to_string();
+    let version = lines.next().filter(|v| !v.is_empty()).map(str::to_string);
+    let some = |n: Option<&str>| n.and_then(|n| n.parse::<u32>().ok()).unwrap_or(0) > 0;
+    let running = some(lines.next());
+    let package = lines.next().filter(|p| !p.is_empty()).map(str::to_string);
+    let said: control::Pipeline = lines
+        .next()
+        .and_then(|p| serde_json::from_str(p).ok())
+        .unwrap_or_default();
+    Status {
+        board,
+        version,
+        running,
+        bench: running && said.bench,
+        bench_ended: said.bench_ended,
+        package,
+        page: false,
+    }
+}
+
+/// Signs in, leaves Lodestar's key behind so the password isn't needed again, and remembers
+/// the device. Installs nothing: Lodestone may already be there.
+pub async fn add(store: &Store, new: NewDevice) -> Result<Device> {
+    let (name, host, user) = (new.name.trim(), new.host.trim(), new.user.trim());
+    for (value, what) in [(name, "a name"), (host, "an address"), (user, "a username")] {
+        if value.is_empty() {
+            return Err(format!("Give the device {what}."));
+        }
+    }
+    if store.devices()?.iter().any(|d| d.name == name) {
+        return Err(format!("You already have a device called {name}."));
+    }
+    let mut device = Device {
+        name: name.into(),
+        host: host.into(),
+        port: new.port,
+        user: user.into(),
+        host_key: String::new(),
+        key_path: new.key_path,
+    };
+    let key = device.key(store)?;
+    let login = if new.password.is_empty() {
+        Login::Key(&key)
+    } else {
+        Login::Password(&new.password)
+    };
+    let ssh = Session::connect(host, device.port, user, login, None).await?;
+    device.host_key = ssh.host_key.clone();
+    let result = async {
+        if !new.password.is_empty() {
+            let line = key.public_key().to_openssh().map_err(|e| e.to_string())?;
+            let add = "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && IFS= read -r k \
+                       && { grep -qxF \"$k\" ~/.ssh/authorized_keys || \
+                       { [ -z \"$(tail -c1 ~/.ssh/authorized_keys)\" ] || echo >> ~/.ssh/authorized_keys; \
+                       echo \"$k\" >> ~/.ssh/authorized_keys; }; }";
+            let out = ssh.run(add, format!("{line}\n").as_bytes(), SHORT).await?;
+            out.ok("Saving Lodestar's key on the device")?;
+        }
+        check_processor(&ssh).await
+    }
+    .await;
+    ssh.close().await;
+    result?;
+    // Prove the key works before the password is forgotten.
+    device.connect(store).await?.close().await;
+    store.add_device(device.clone())?;
+    Ok(device)
+}
+
+/// What Lodestar installs on a device.
+pub struct Package {
+    program: Vec<u8>,
+    /// Tells one build from another.
+    pub id: String,
+}
+
+impl Package {
+    pub fn new(program: Vec<u8>) -> Self {
+        let id = sha256(&program);
+        Self { program, id }
+    }
+}
+
+fn sha256(data: &[u8]) -> String {
+    let sum = Sha256::digest(data);
+    sum.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Replaces the Lodestone program on the device. The old one stays until the new one has arrived whole and has run. If Lodestar had Lodestone running, it's
+/// started again.
+pub async fn install(store: &Store, device: &Device, package: &Package) -> Result<String> {
+    let ssh = device.connect(store).await?;
+    let result = async {
+        let version = install_on(&ssh, &package.program).await?;
+        let was_running = control::shut_down(&ssh).await?;
+        let note = format!("echo {} > \"$HOME/.lodestar/package\"", package.id);
+        ssh.run(&note, b"", SHORT)
+            .await?
+            .ok("Installing Lodestone")?;
+        if let Some(bench) = was_running {
+            control::start_on(&ssh, bench).await?;
+        }
+        Ok(version)
+    }
+    .await;
+    ssh.close().await;
+    result
+}
+
+async fn check_processor(ssh: &Session) -> Result<()> {
+    let arch = ssh
+        .run("uname -m", b"", SHORT)
+        .await?
+        .ok("Checking the device")?;
+    if arch.trim() != "aarch64" {
+        let arch = arch.trim();
+        return Err(format!(
+            "Lodestone needs a 64-bit Raspberry Pi 5 or CM5; this is {arch}."
+        ));
+    }
+    Ok(())
+}
+
+async fn install_on(ssh: &Session, program: &[u8]) -> Result<String> {
+    check_processor(ssh).await?;
+    let sum = sha256(program);
+    let command = format!(
+        "set -e; p=\"$HOME/{PROGRAM}\"; mkdir -p \"$(dirname \"$p\")\"; cat > \"$p.new\"; \
+         echo '{sum}  '\"$p.new\" | sha256sum -c - >/dev/null; chmod 755 \"$p.new\"; \
+         \"$p.new\" version; rm -f \"$HOME/.lodestar/package\"; mv \"$p.new\" \"$p\""
+    );
+    let out = ssh.run(&command, program, Duration::from_secs(120)).await?;
+    Ok(out.ok("Installing Lodestone")?.trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_lines() {
+        let s =
+            parse_status("Raspberry Pi 5 Model B Rev 1.0\n0.5.0-dev\n1\nabc\n{\"bench\":true}\n");
+        assert_eq!((s.package.as_deref(), s.bench), (Some("abc"), true));
+        assert_eq!(s.board, "Raspberry Pi 5 Model B Rev 1.0");
+        assert_eq!((s.version.as_deref(), s.running), (Some("0.5.0-dev"), true));
+        let s = parse_status("Raspberry Pi 5\n\n0\n\n");
+        assert_eq!(
+            (s.version, s.running, s.package, s.bench),
+            (None, false, None, false)
+        );
+        assert_eq!(parse_status(""), Status::default());
+    }
+}

@@ -1,0 +1,350 @@
+--- driver/ov9282.c.orig	2026-11-05 17:22:11.246636949 -0800
++++ driver/ov9282.c	2026-11-05 17:43:13.788029055 -0800
+@@ -109,6 +109,45 @@
+ #define OV9282_REG_MIN		0x00
+ #define OV9282_REG_MAX		0xfffff
+ 
++/*
++ * Lodestone: full-width strip mode.
++ *
++ * Frame time on this sensor scales with the number of rows read, so a
++ * 1280 x LODESTONE_STRIP_HEIGHT window runs far faster than full frame.
++ * The strip's vertical position (in active-array rows, 0 = top) can be
++ * changed while streaming through V4L2_CID_LODESTONE_STRIP_Y. The output
++ * size never changes, so the CSI-2 receiver is unaffected.
++ *
++ * How the move is latched is selectable at runtime through
++ * V4L2_CID_LODESTONE_STRIP_HOLD, because which method gives clean frames
++ * has to be found experimentally:
++ *   0 = no latching, plain burst write
++ *   1 = 0x3308 hold, as this driver already does for exposure/gain
++ *   2 = 0x3208 group write + launch, as on other OmniVision sensors
++ */
++#define LODESTONE_STRIP_HEIGHT		300U
++#define LODESTONE_STRIP_Y_MAX		(OV9282_PIXEL_ARRAY_HEIGHT - \
++					 LODESTONE_STRIP_HEIGHT)
++#define LODESTONE_STRIP_Y_DEFAULT	(LODESTONE_STRIP_Y_MAX / 2)
++
++#define V4L2_CID_LODESTONE_STRIP_Y	(V4L2_CID_USER_BASE | 0x10f0)
++#define V4L2_CID_LODESTONE_STRIP_HOLD	(V4L2_CID_USER_BASE | 0x10f1)
++
++#define LODESTONE_HOLD_NONE		0
++#define LODESTONE_HOLD_3308		1
++#define LODESTONE_HOLD_3208		2
++
++/* Window registers (not named elsewhere in this driver) */
++#define OV9282_REG_Y_ADDR_START		0x3802
++#define OV9282_REG_GROUP_ACCESS		0x3208
++#define OV9282_GROUP0_START		0x00
++#define OV9282_GROUP0_END		0x10
++#define OV9282_GROUP0_LAUNCH		0xa0
++
++/* X end for a full-width window: 1280 + 2 * 8 dummy columns - 1 */
++#define OV9282_X_ADDR_END_FULL		(OV9282_PIXEL_ARRAY_WIDTH + \
++					 2 * OV9282_PIXEL_ARRAY_LEFT - 1)
++
+ static const char * const ov9282_supply_names[] = {
+ 	"avdd",		/* Analog power */
+ 	"dovdd",	/* Digital I/O power */
+@@ -205,6 +244,11 @@
+ 	u32 code;
+ 	struct mutex mutex;
+ 	int trigger_mode;
++	/* Lodestone strip mode */
++	struct v4l2_ctrl *strip_y_ctrl;
++	struct v4l2_ctrl *strip_hold_ctrl;
++	struct v4l2_rect strip_crop;
++	bool streaming;
+ };
+ 
+ static const s64 link_freq[] = {
+@@ -290,6 +334,7 @@
+ #define MODE_1280_800		0
+ #define MODE_1280_720		1
+ #define MODE_640_400		2
++#define MODE_1280_STRIP		3
+ 
+ #define DEFAULT_MODE		MODE_1280_720
+ 
+@@ -386,6 +431,48 @@
+ 	{0x4509, 0x80},
+ };
+ 
++/*
++ * Lodestone strip: the 1280x800 register set with a LODESTONE_STRIP_HEIGHT
++ * row window. Y start/end here are the default position; the strip Y
++ * control rewrites them at stream start and whenever the strip moves.
++ * The black-level line registers (0x4008/0x4009) are kept from the full
++ * frame mode; check the dark level matches full frame when testing.
++ */
++#define LODESTONE_Y_END_DEFAULT	(LODESTONE_STRIP_Y_DEFAULT + \
++				 LODESTONE_STRIP_HEIGHT + \
++				 2 * OV9282_PIXEL_ARRAY_TOP - 1)
++
++static const struct ov9282_reg mode_1280xstrip_regs[] = {
++	{0x3778, 0x00},
++	{0x3800, 0x00},
++	{0x3801, 0x00},
++	{0x3802, LODESTONE_STRIP_Y_DEFAULT >> 8},
++	{0x3803, LODESTONE_STRIP_Y_DEFAULT & 0xff},
++	{0x3804, 0x05},
++	{0x3805, 0x0f},
++	{0x3806, LODESTONE_Y_END_DEFAULT >> 8},
++	{0x3807, LODESTONE_Y_END_DEFAULT & 0xff},
++	{0x3808, 0x05},
++	{0x3809, 0x00},
++	{0x380a, LODESTONE_STRIP_HEIGHT >> 8},
++	{0x380b, LODESTONE_STRIP_HEIGHT & 0xff},
++	{0x3810, 0x00},
++	{0x3811, 0x08},
++	{0x3812, 0x00},
++	{0x3813, 0x08},
++	{0x3814, 0x11},
++	{0x3815, 0x11},
++	{OV9282_REG_TIMING_FORMAT_1, 0x40},
++	{OV9282_REG_TIMING_FORMAT_2, 0x00},
++	{0x4003, 0x40},
++	{0x4008, 0x04},
++	{0x4009, 0x0b},
++	{0x400c, 0x00},
++	{0x400d, 0x07},
++	{0x4507, 0x00},
++	{0x4509, 0x00},
++};
++
+ /* Supported sensor mode configurations */
+ static const struct ov9282_mode supported_modes[] = {
+ 	[MODE_1280_800] = {
+@@ -449,8 +536,38 @@
+ 			.regs = mode_640x400_regs,
+ 		},
+ 	},
++	[MODE_1280_STRIP] = {
++		.width = 1280,
++		.height = LODESTONE_STRIP_HEIGHT,
++		.hblank_min = { 250, 176 },
++		.vblank = 1022,
++		/*
++		 * Same floor as the 640x400 mode, which also reads few rows.
++		 * The RPi maintainer found 31 more reliable for 640x400 on
++		 * some sensors; raise this if frames time out.
++		 */
++		.vblank_min = 22,
++		.vblank_max = 51540,
++		.link_freq_idx = 0,
++		.crop = {
++			/* Default position; the live value is strip_crop */
++			.left = OV9282_PIXEL_ARRAY_LEFT,
++			.top = OV9282_PIXEL_ARRAY_TOP + LODESTONE_STRIP_Y_DEFAULT,
++			.width = 1280,
++			.height = LODESTONE_STRIP_HEIGHT
++		},
++		.reg_list = {
++			.num_of_regs = ARRAY_SIZE(mode_1280xstrip_regs),
++			.regs = mode_1280xstrip_regs,
++		},
++	},
+ };
+ 
++static inline bool ov9282_is_strip_mode(const struct ov9282_mode *mode)
++{
++	return mode == &supported_modes[MODE_1280_STRIP];
++}
++
+ /**
+  * to_ov9282() - ov9282 V4L2 sub-device to ov9282 device.
+  * @subdev: pointer to ov9282 V4L2 sub-device
+@@ -622,6 +739,78 @@
+ 	return ret;
+ }
+ 
++/**
++ * ov9282_write_strip_window() - Write Y start, X end and Y end in one burst
++ * @ov9282: pointer to ov9282 device
++ * @y: strip top, in active-array rows
++ *
++ * 0x3802..0x3807 are contiguous (Y start, X end, Y end), so one 8-byte I2C
++ * transaction updates the whole vertical window, which keeps the time the
++ * sensor could see a half-written window as short as possible.
++ *
++ * Return: 0 if successful, error code otherwise.
++ */
++static int ov9282_write_strip_window(struct ov9282 *ov9282, u32 y)
++{
++	struct i2c_client *client = v4l2_get_subdevdata(&ov9282->sd);
++	u32 y_end = y + LODESTONE_STRIP_HEIGHT + 2 * OV9282_PIXEL_ARRAY_TOP - 1;
++	u8 buf[8];
++
++	put_unaligned_be16(OV9282_REG_Y_ADDR_START, buf);
++	put_unaligned_be16(y, buf + 2);
++	put_unaligned_be16(OV9282_X_ADDR_END_FULL, buf + 4);
++	put_unaligned_be16(y_end, buf + 6);
++
++	if (i2c_master_send(client, buf, sizeof(buf)) != sizeof(buf))
++		return -EIO;
++
++	return 0;
++}
++
++/**
++ * ov9282_set_strip_y() - Move the Lodestone strip
++ * @ov9282: pointer to ov9282 device
++ * @y: strip top, in active-array rows (0..LODESTONE_STRIP_Y_MAX)
++ *
++ * Before streaming starts the window is written directly. While streaming,
++ * the latching method selected by the hold control is used.
++ *
++ * Return: 0 if successful, error code otherwise.
++ */
++static int ov9282_set_strip_y(struct ov9282 *ov9282, u32 y)
++{
++	int hold = ov9282->strip_hold_ctrl->val;
++	int ret, ret2;
++
++	ov9282->strip_crop.top = OV9282_PIXEL_ARRAY_TOP + y;
++
++	if (!ov9282->streaming || hold == LODESTONE_HOLD_NONE)
++		return ov9282_write_strip_window(ov9282, y);
++
++	if (hold == LODESTONE_HOLD_3308) {
++		ret = ov9282_write_reg(ov9282, OV9282_REG_HOLD, 1, 1);
++		if (ret)
++			return ret;
++		ret = ov9282_write_strip_window(ov9282, y);
++		ret2 = ov9282_write_reg(ov9282, OV9282_REG_HOLD, 1, 0);
++		return ret ? ret : ret2;
++	}
++
++	/* LODESTONE_HOLD_3208: record into group 0, then launch it */
++	ret = ov9282_write_reg(ov9282, OV9282_REG_GROUP_ACCESS, 1,
++			       OV9282_GROUP0_START);
++	if (ret)
++		return ret;
++	ret = ov9282_write_strip_window(ov9282, y);
++	ret2 = ov9282_write_reg(ov9282, OV9282_REG_GROUP_ACCESS, 1,
++				OV9282_GROUP0_END);
++	if (ret || ret2)
++		return ret ? ret : ret2;
++
++	return ov9282_write_reg(ov9282, OV9282_REG_GROUP_ACCESS, 1,
++				OV9282_GROUP0_LAUNCH);
++}
++
+ static int ov9282_set_ctrl_hflip(struct ov9282 *ov9282, int value)
+ {
+ 	u32 current_val;
+@@ -692,6 +881,10 @@
+ 					       OV9282_EXPOSURE_OFFSET,
+ 					       1, OV9282_EXPOSURE_DEFAULT);
+ 		break;
++	case V4L2_CID_LODESTONE_STRIP_Y:
++		/* Keep the reported crop right even while powered off */
++		ov9282->strip_crop.top = OV9282_PIXEL_ARRAY_TOP + ctrl->val;
++		break;
+ 	}
+ 
+ 	/* Set controls only if sensor is in power on state */
+@@ -722,6 +915,15 @@
+ 		ret = ov9282_write_reg(ov9282, OV9282_REG_TIMING_HTS, 2,
+ 				       (ctrl->val + ov9282->cur_mode->width) >> 1);
+ 		break;
++	case V4L2_CID_LODESTONE_STRIP_Y:
++		/* Stored in every mode; only written in strip mode */
++		ret = ov9282_is_strip_mode(ov9282->cur_mode) ?
++		      ov9282_set_strip_y(ov9282, ctrl->val) : 0;
++		break;
++	case V4L2_CID_LODESTONE_STRIP_HOLD:
++		/* Read by the next strip move */
++		ret = 0;
++		break;
+ 	default:
+ 		dev_err(ov9282->dev, "Invalid control %d", ctrl->id);
+ 		ret = -EINVAL;
+@@ -922,6 +1124,8 @@
+ 	case V4L2_SUBDEV_FORMAT_TRY:
+ 		return v4l2_subdev_state_get_crop(sd_state, pad);
+ 	case V4L2_SUBDEV_FORMAT_ACTIVE:
++		if (ov9282_is_strip_mode(ov9282->cur_mode))
++			return &ov9282->strip_crop;
+ 		return &ov9282->cur_mode->crop;
+ 	}
+ 
+@@ -1080,6 +1284,8 @@
+ 
+ 	if (ret)
+ 		dev_err(ov9282->dev, "fail to start streaming");
++	else
++		ov9282->streaming = true;
+ 
+ 	return ret;
+ }
+@@ -1092,6 +1298,8 @@
+  */
+ static int ov9282_stop_streaming(struct ov9282 *ov9282)
+ {
++	ov9282->streaming = false;
++
+ 	return ov9282_write_reg(ov9282, OV9282_REG_MODE_SELECT,
+ 				1, OV9282_MODE_STANDBY);
+ }
+@@ -1357,6 +1565,28 @@
+ 	return 0;
+ }
+ 
++static const struct v4l2_ctrl_config lodestone_strip_y_cfg = {
++	.ops = &ov9282_ctrl_ops,
++	.id = V4L2_CID_LODESTONE_STRIP_Y,
++	.name = "Lodestone Strip Y",
++	.type = V4L2_CTRL_TYPE_INTEGER,
++	.min = 0,
++	.max = LODESTONE_STRIP_Y_MAX,
++	.step = 1,
++	.def = LODESTONE_STRIP_Y_DEFAULT,
++};
++
++static const struct v4l2_ctrl_config lodestone_strip_hold_cfg = {
++	.ops = &ov9282_ctrl_ops,
++	.id = V4L2_CID_LODESTONE_STRIP_HOLD,
++	.name = "Lodestone Strip Hold",
++	.type = V4L2_CTRL_TYPE_INTEGER,
++	.min = LODESTONE_HOLD_NONE,
++	.max = LODESTONE_HOLD_3208,
++	.step = 1,
++	.def = LODESTONE_HOLD_3308,
++};
++
+ /**
+  * ov9282_init_controls() - Initialize sensor subdevice controls
+  * @ov9282: pointer to ov9282 device
+@@ -1372,7 +1602,7 @@
+ 	u32 lpfr;
+ 	int ret;
+ 
+-	ret = v4l2_ctrl_handler_init(ctrl_hdlr, 10);
++	ret = v4l2_ctrl_handler_init(ctrl_hdlr, 12);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1437,6 +1667,14 @@
+ 						OV9282_TIMING_HTS_MAX - mode->width,
+ 						1, hblank_min);
+ 
++	/* Hold first: the strip Y handler reads it */
++	ov9282->strip_hold_ctrl = v4l2_ctrl_new_custom(ctrl_hdlr,
++						       &lodestone_strip_hold_cfg,
++						       NULL);
++	ov9282->strip_y_ctrl = v4l2_ctrl_new_custom(ctrl_hdlr,
++						    &lodestone_strip_y_cfg,
++						    NULL);
++
+ 	ret = v4l2_fwnode_device_parse(ov9282->dev, &props);
+ 	if (!ret) {
+ 		/* Failure sets ctrl_hdlr->error, which we check afterwards anyway */
+@@ -1505,6 +1743,7 @@
+ 	ov9282->cur_mode = &supported_modes[DEFAULT_MODE];
+ 	ov9282->code = MEDIA_BUS_FMT_Y10_1X10;
+ 	ov9282->vblank = ov9282->cur_mode->vblank;
++	ov9282->strip_crop = supported_modes[MODE_1280_STRIP].crop;
+ 
+ 	ret = of_property_read_u32(client->dev.of_node,
+ 			"trigger-mode", &trig_mod);

@@ -1,0 +1,13 @@
+[package]
+name = "lodestone-nt"
+description = "The NetworkTables side of Lodestone, on WPILib's ntcore"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libc = "0.2"

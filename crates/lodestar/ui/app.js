@@ -1,0 +1,456 @@
+"use strict";
+const { invoke } = window.__TAURI__.core;
+
+// Sidebar: [page, name, icon path, built yet?]
+const NAV = [
+  ["All devices", [
+    ["devices", "Devices", "M2 2H14V7H2ZM2 9H14V14H2ZM4.5 4.5H4.6M4.5 11.5H4.6", 1],
+    ["add", "Add over the network", "M2 6C5 3 11 3 14 6M4.5 9C6.5 7 9.5 7 11.5 9M8 12.5V12.6", 1],
+    ["usb", "Flash a Luma", "M9 1L3 9H7.5L7 15L13 7H8.5Z"],
+    ["config", "Config", "M4 2V10M4 14A2 2 0 1 0 4 10A2 2 0 1 0 4 14M12 6A2 2 0 1 0 12 2A2 2 0 1 0 12 6M12 6C12 9 8 9 4 10", 1],
+    ["match", "Ready for a match?", "M2 8.5L6 12.5L14 4", 1],
+    ["results", "Bench results", "M2 3H14V13H2ZM2 6.5H14M6 3V13", 1]]],
+  ["Bench tests", [
+    ["health", "Health", "M1 8H4L6 3L9 13L11 8H15", 1],
+    ["capture", "Capture speed", "M2 12A6.5 6.5 0 1 1 14 12M8 10L11 6", 1],
+    ["latch", "Strip timing", "M8 4V8L11 10M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8", 1],
+    ["fov", "Field of view", "M8 14L2 3M8 14L14 3M4 6C6 5 10 5 12 6", 1],
+    ["recovery", "Tag recovery", "M13 5A6 6 0 1 0 14 9M13 1V5H9", 1],
+    ["nt", "Robot connection", "M6 10L10 6M7 4L9 2A3 3 0 0 1 14 7L12 9M9 12L7 14A3 3 0 0 1 2 9L4 7", 1]]],
+  ["Manage", [
+    ["guide", "Setup guide", "M3 14V2L13 5L3 8"],
+    ["page", "Camera page", "M1 3H15V13H1ZM1 6H15M3 4.5H3.1", 1],
+    ["software", "Software", "M8 2V10M5 7L8 10L11 7M2 13H14", 1],
+    ["backup", "Settings backup", "M3 2H11L13 4V14H3ZM5 2V6H10V2M5 14V9H11V14"],
+    ["recordings", "Recordings", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"],
+    ["logs", "Logs", "M3 2H13V14H3ZM5.5 5H10.5M5.5 8H10.5M5.5 11H8.5"]]],
+];
+const HELP = {
+  devices: "The Lodestone devices you've added, and others found on your network.",
+  add: "For a Raspberry Pi 5 running stock Pi OS with SSH turned on.",
+  usb: "Will write Lodestone onto a Luma over USB-C.",
+  config: "Keeps the settings of all your cameras the same as a git repository, such as your robot code.",
+  match: "What to look at before the robot goes on the field.",
+  results: "Every test you've run on every device, newest first.",
+  health: "Checks the board, camera driver, camera, processor and temperature.",
+  capture: "Reads frames as fast as the camera can while moving the strip, and counts any that go missing.",
+  latch: "Moves the strip back and forth, and checks that Lodestone knows where it was for every frame.",
+  fov: "Roughly measures how wide the camera sees, and compares it with the lens calibration.",
+  recovery: "Times how long a lost tag takes to be found again.",
+  nt: "Stands in for the robot over NetworkTables, and checks every pose that arrives.",
+  guide: "Will walk you through setting up a new device.",
+  page: "The page this camera hosts itself: live view, calibration and tuning.",
+  software: "The Lodestone program on this device.",
+  backup: "Will copy settings to a replacement device, or put back an earlier version.",
+  recordings: "Will download sessions saved on this device.",
+  logs: "Will show what this device has been doing.",
+};
+const TESTS = {
+  health: { steps: ["Nothing to set up. Press Run."] },
+  capture: { steps: ["Nothing to set up. Press Run.", "It takes about 5 seconds."] },
+  latch: { steps: ["Point the camera at something still with some detail, such as a tag, in decent light.", "Press Run, and don't touch the camera for about 10 seconds."] },
+  fov: { steps: ["Hold a flat AprilTag in front of the camera, about half a meter away.", "Press Run. Slowly tilt the tag about 45° left, right, up and down. You have 25 seconds.", "This is a rough check. It doesn't replace calibrating the lens."] },
+  recovery: { steps: ["Put an AprilTag where the camera can see it, in normal light. Any number will do.", "Press Run, and keep it still for about 10 seconds.", "You don't have to cover the tag. The camera goes dark by itself 40 times."] },
+  nt: { steps: ["Put an AprilTag where the camera can see it. Any number will do.", "Press Run. For 10 seconds, this computer stands in for the robot.", "This doesn't check your team number or the robot's own network."] },
+};
+const DELAY_LIMIT = 25; // MAX_DELAY_MS in lodestar-core
+const ITEMS = NAV.flatMap(([, items]) => items);
+const nameOf = (page) => ITEMS.find((i) => i[0] === page)[1];
+
+function emptyForm() {
+  return { name: "", host: "", user: "pi", password: "", key: "" };
+}
+
+const S = {
+  page: "devices",
+  who: null,
+  devices: [],
+  status: {}, // name -> {…} | {error}
+  runs: [],
+  busy: null, // what's going on, as a key such as "front/capture"
+  message: {}, // page -> [class, text]
+  confirm: null,
+  form: emptyForm(),
+  nearby: null, // {looking, machines} | {error}, while the Devices page is open
+  others: false, // other computers are showing
+  frame: null, // the camera's own page, while it's showing
+};
+
+// ---- building the page: text always goes in as text, never as HTML
+function el(tag, props = {}, ...kids) {
+  const svg = tag === "svg" || tag === "path";
+  const e = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...kids.flat(Infinity).filter((k) => k != null && k !== false));
+  return e;
+}
+const p = (cls, ...text) => el("p", { class: cls }, ...text);
+const button = (text, onclick, props = {}) => el("button", { onclick, ...props }, text);
+
+function lookOf(name) {
+  const s = S.status[name];
+  if (!s) return ["dim", "Checking…"];
+  if (s.error) return ["bad", "Can't connect"];
+  if (!s.version) return ["warn", "Not installed"];
+  if (s.running) return s.bench ? ["warn", "Bench mode"] : ["good", "Running"];
+  return ["soft", "Stopped"];
+}
+const lastRun = (test) => S.runs.find((r) => r.device === S.who && r.test === test);
+const when = (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+function go(page) {
+  S.page = page;
+  S.confirm = null;
+  draw();
+  document.getElementById("main").scrollTop = 0;
+  if (page === "devices") { refresh(); look(); }
+  else if (S.who && ["page", "capture", "nt", "software"].includes(page) && !S.busy) check(S.who).then(draw);
+}
+
+// Start and Stop, wherever they're shown. Start installs whatever is missing first.
+function startStop(name, look = {}) {
+  const s = S.status[name];
+  const busy = S.busy === `${name}/start` ? "Starting…" : S.busy === `${name}/stop` ? "Stopping…" : null;
+  if (!s || s.error) return null;
+  return button(busy || (s.running ? "Stop" : "Start"), () => s.running ? stop(name) : start(name),
+    { disabled: !!S.busy, "aria-label": `${s.running ? "Stop" : "Start"} Lodestone on ${name}`, ...(s.running ? {} : look) });
+}
+function benchStart(name) {
+  const s = S.status[name];
+  if (!s || s.error || s.running) return null;
+  return button("Start in bench mode", () => start(name, true), { disabled: !!S.busy, "aria-label": `Start Lodestone on ${name} in bench mode` });
+}
+const BENCH_HELP = "Bench mode is for a loose tag: it follows any tag, whatever its number and wherever you hold it. It ends by itself when Lodestar closes or the robot joins a match.";
+const BENCH_ENDED = { match: "Bench mode ended because the robot is connected to a match system. Lodestone is running normally.",
+  alone: "Bench mode ended because the device lost touch with Lodestar. Lodestone is running normally." };
+const start = (name, bench = false) => task(`${name}/start`, async (page) => {
+  try {
+    const s = S.status[name];
+    if (!s.current) {
+      S.message[page] = ["soft", s.package ? `Updating ${name} to this Lodestar's version…` : `Installing what ${name} needs. The first time takes a few minutes, and the device has to be online.`];
+      draw();
+      await invoke("install", { name });
+      delete S.message[page];
+    }
+    await invoke("start", { name, bench });
+  } finally {
+    await check(name);
+  }
+});
+const stop = (name) => task(`${name}/stop`, async () => {
+  try {
+    await invoke("stop", { name });
+  } finally {
+    await check(name);
+  }
+});
+
+function drawNav() {
+  document.getElementById("nav").replaceChildren(...NAV.map(([group, items]) => {
+    const title = group === "All devices" || !S.who ? group : group === "Manage" ? `Manage ${S.who}` : `Bench tests on ${S.who}`;
+    return el("div", {}, el("h3", {}, title), items.map(([page, name, icon, built]) => {
+      const run = TESTS[page] && lastRun(page);
+      const mark = !built ? ["dim", "Soon"] : run ? (run.passed ? ["good", "Passed"] : ["bad", "Failed"]) : ["", ""];
+      return el("button", { onclick: () => go(page), "aria-current": S.page === page ? "page" : null },
+        el("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, el("path", { d: icon })),
+        el("span", {}, name), el("span", { class: `small ${mark[0]}` }, mark[1]));
+    }));
+  }));
+  document.getElementById("picker").replaceChildren(...S.devices.map((d) => {
+    const [cls, text] = lookOf(d.name);
+    return el("button", { "aria-pressed": String(d.name === S.who), onclick: () => { S.who = d.name; draw(); } },
+      el("span", { class: `dot ${cls}` }), d.name, el("span", { class: "dim" }, text));
+  }));
+}
+
+function draw() {
+  drawNav();
+  const main = document.getElementById("main");
+  // Redrawing must not steal the field someone is typing in.
+  const focus = document.activeElement?.id;
+  const caret = document.activeElement?.selectionStart;
+  const built = ITEMS.find((i) => i[0] === S.page)[3];
+  const needsDevice = !["devices", "add", "results", "usb", "config", "match"].includes(S.page);
+  let body;
+  if (!built) body = p("note", "Not built yet.");
+  else if (needsDevice && !S.who) body = el("div", { class: "row" }, p("soft", "Add a device first."), button("Add over the network", () => go("add"), { class: "go" }));
+  else body = (PAGES[S.page] || testPage)();
+  const msg = S.message[S.page];
+  const kids = [el("div", {}, el("h1", {}, nameOf(S.page)), p("help", HELP[S.page])),
+    msg ? el("p", { class: msg[0], role: "status" }, msg[1]) : "", ...[body].flat()].filter(Boolean);
+  // The camera's page loads again if its frame is moved at all, so the rest changes around it.
+  const at = kids.indexOf(S.frame);
+  if (S.frame && at >= 0 && S.frame.parentNode === main) {
+    for (const old of [...main.childNodes]) if (old !== S.frame) old.remove();
+    S.frame.before(...kids.slice(0, at));
+    S.frame.after(...kids.slice(at + 1));
+  } else main.replaceChildren(...kids);
+  if (focus) {
+    const e = document.getElementById(focus);
+    e?.focus();
+    if (caret != null && e?.setSelectionRange) e.setSelectionRange(caret, caret);
+  }
+}
+
+// Runs one thing at a time, and shows what went wrong on the page it started from.
+async function task(key, work) {
+  if (S.busy) return;
+  const page = S.page;
+  S.busy = key;
+  delete S.message[page];
+  draw();
+  try {
+    await work(page);
+  } catch (e) {
+    S.message[page] = ["bad", String(e)];
+  }
+  S.busy = null;
+  draw();
+}
+
+async function check(name) {
+  try {
+    S.status[name] = await invoke("status", { name });
+  } catch (e) {
+    S.status[name] = { error: String(e) };
+  }
+}
+
+let refreshing = false;
+async function refresh() {
+  if (refreshing || S.busy) return;
+  refreshing = true;
+  await Promise.all(S.devices.map((d) => check(d.name)));
+  refreshing = false;
+  draw();
+}
+
+// Searches the network while the Devices page is showing, and stops when it isn't.
+const canLook = () => S.page === "devices" && !document.hidden;
+let looking = false;
+async function look() {
+  if (looking) return;
+  looking = true;
+  while (canLook()) {
+    const was = JSON.stringify(S.nearby);
+    try {
+      const now = await invoke("nearby");
+      // A new search starts empty: keep the last list until this one has something.
+      if (now.machines.length || !now.looking || !S.nearby?.machines) S.nearby = now;
+    } catch (e) {
+      S.nearby = { error: String(e) };
+    }
+    if (S.page === "devices" && JSON.stringify(S.nearby) !== was) draw();
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+  await invoke("stop_looking").catch(() => {});
+  looking = false;
+  if (canLook()) look();
+}
+
+function nearby() {
+  const { looking = false, machines = [], error } = S.nearby || { looking: true };
+  const add = (m) => () => {
+    S.form = { ...emptyForm(), name: m.name, host: m.address };
+    delete S.message.add;
+    go("add");
+    document.getElementById("user").focus();
+  };
+  const row = (m, what) => el("div", { class: "row" },
+    el("div", { class: "cell wide" }, el("h2", {}, m.address), p("soft", what)),
+    button("Add", add(m), { id: `add-${m.address}`, "aria-label": `Add ${m.address}`, disabled: !!S.busy }));
+  const likely = machines.filter((m) => m.kind !== "other");
+  const others = machines.filter((m) => m.kind === "other");
+  const none = `No ${S.devices.length ? "other " : ""}Raspberry Pis found. Lodestar keeps looking while this page is open. Some networks hide devices from each other: if you know the address, use Add over the network.`;
+  return el("section", { class: "nearby" },
+    el("h2", {}, "Found on your network"),
+    error ? p("bad", `${error} You can still use Add over the network.`)
+      : likely.length ? el("div", { class: "list" }, likely.map((m) => row(m, m.kind === "camera" ? "Lodestone camera" : "Raspberry Pi")))
+      : p("soft help", looking ? "Looking for Raspberry Pis…" : none),
+    others.length ? el("details", { open: S.others, ontoggle: (e) => { S.others = e.target.open; } },
+      el("summary", { id: "others" }, `Show other computers (${others.length})`),
+      p("dim small", "These don't look like Raspberry Pis, so they probably can't run Lodestone."),
+      el("div", { class: "list" }, others.map((m) => row(m, "Not recognized")))) : null);
+}
+
+async function load() {
+  S.devices = await invoke("devices");
+  S.runs = await invoke("runs");
+  if (!S.devices.some((d) => d.name === S.who)) S.who = S.devices[0]?.name ?? null;
+}
+
+const PAGES = {
+  devices() {
+    if (!S.devices.length) {
+      return [el("div", { class: "row" }, p("soft", "No devices added yet."), button("Add over the network", () => go("add"), { class: "go" })), nearby()];
+    }
+    return [
+      el("div", { class: "row" }, button("Add over the network", () => go("add"), { class: "go" }), button("Check again", refresh)),
+      el("div", { class: "list" }, S.devices.map((d) => {
+        const s = S.status[d.name];
+        const [cls, text] = lookOf(d.name);
+        const cell = (label, value, c = "") => el("div", { class: "cell" }, p("dim small", label), p(c, value));
+        return el("div", { class: "row" },
+          el("div", { class: "cell wide" }, el("h2", {}, d.name), p("soft", s?.board || d.host)),
+          cell("Status", text, cls), cell("Lodestone", s?.version || "–"), configCell(d.name),
+          startStop(d.name, { class: "go" }), benchStart(d.name),
+          s?.error ? el("p", { class: "bad small", style: "flex-basis:100%" }, s.error) : null);
+      })),
+      S.devices.some((d) => benchStart(d.name)) ? p("dim small", BENCH_HELP) : null,
+      nearby(),
+    ];
+  },
+
+  add() {
+    const busy = S.busy === "add";
+    const field = (id, label, props = {}) => el("label", {}, label, el("input", {
+      id, value: S.form[id], disabled: busy, autocomplete: "off", spellcheck: "false",
+      oninput: (e) => { S.form[id] = e.target.value; }, ...props }));
+    const submit = (e) => {
+      e.preventDefault();
+      const f = S.form;
+      task("add", async () => {
+        const name = await invoke("add_device", { device: {
+          name: f.name, host: f.host, user: f.user, password: f.password, key_path: f.key.trim() || null } });
+        S.form = emptyForm();
+        S.nearby = null;
+        await load();
+        S.who = name;
+        await check(name);
+        // Straight to testing if Lodestone is there already, else to installing it.
+        const s = S.status[name];
+        S.page = s.version || s.error ? "health" : "software";
+        S.message[S.page] = s.error ? ["bad", s.error]
+          : ["good", s.version ? `Connected to ${name}. Lodestone ${s.version} is already on it.` : `Connected to ${name}.`];
+      });
+    };
+    return el("form", { class: "form", onsubmit: submit },
+      field("name", "What to call it", { placeholder: "front" }),
+      field("host", "Address", { placeholder: "raspberrypi.local" }),
+      field("user", "Username"),
+      field("password", "Password", { type: "password" }),
+      p("dim small", "The password is used once, to leave Lodestar's key on the device. It isn't saved."),
+      el("details", { open: !!S.form.key }, el("summary", {}, "Use a key file instead"), field("key", "", { "aria-label": "Key file", placeholder: "/home/you/.ssh/id_ed25519" })),
+      el("button", { class: "go", disabled: busy }, busy ? "Connecting…" : "Connect"));
+  },
+
+  results() {
+    if (!S.runs.length) return p("soft", "No results yet. Run a bench test and it shows up here.");
+    const tell = (r) => {
+      const failed = r.measures.filter((m) => !m.ok);
+      if (!failed.length && r.test === "health") return `All ${r.measures.length} checks OK`;
+      return (failed.length ? failed : r.measures.slice(0, 1)).map((m) => `${m.name}: ${m.value}`).join(", ");
+    };
+    return el("div", { style: "overflow-x:auto" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["When", "Device", "Lodestone", "Test", "Result", "Measured"].map((h) => el("th", {}, h)))),
+      el("tbody", {}, S.runs.slice(0, 200).map((r) => el("tr", {},
+        [when(r.when), r.device, r.version, nameOf(r.test)].map((t) => el("td", {}, t)),
+        el("td", { class: r.passed ? "good" : "bad" }, r.passed ? "Passed" : "Failed"), el("td", { class: "soft" }, tell(r)))))));
+  },
+
+  page() {
+    const d = S.devices.find((x) => x.name === S.who);
+    const s = S.status[S.who];
+    if (!s) { check(S.who).then(draw); return p("dim", "Checking…"); }
+    if (s.error) return p("bad", s.error);
+    const [cls, text] = lookOf(S.who);
+    const bar = el("div", { class: "row" }, startStop(S.who, { class: "go" }),
+      benchStart(S.who), el("strong", { class: cls, role: "status" }, text));
+    const bench = p("dim small", BENCH_HELP);
+    if (!s.page) S.frame = null;
+    if (!s.page) return [p("soft help", `This page comes from ${S.who} itself, and it's off until you start Lodestone.`), bar, bench];
+    if (S.frame?.src !== d.page_url) S.frame = el("iframe", { src: d.page_url, title: `${S.who}'s own page` });
+    const ended = s.running && BENCH_ENDED[s.bench_ended];
+    if (ended) return [bar, p("warn", ended), S.frame];
+    return s.running ? [bar, S.frame] : [bar, bench, S.frame];
+  },
+
+  software() {
+    const s = S.status[S.who];
+    if (!s) check(S.who).then(draw);
+    const installing = S.busy === "install";
+    const name = S.who;
+    return [
+      p("", !s ? "Checking…" : s.error || (s.version ? `Lodestone ${s.version} is installed.` : "Lodestone isn't on this device yet.")),
+      el("div", { class: "row" }, button(installing ? "Installing…" : s?.version ? "Replace with this Lodestar's version" : "Install Lodestone", () => task("install", async (page) => {
+        const v = await invoke("install", { name });
+        await check(name);
+        S.message[page] = ["good", `Installed Lodestone ${v}.`];
+      }), { class: "go", disabled: !!S.busy })),
+      p("dim small", "Your settings stay as they are. If Lodestone is running, it restarts."),
+      el("div", { class: "list" }, el("div", { class: "row" },
+        el("div", { class: "cell wide" }, el("h2", {}, "Remove from Lodestar"), p("soft", "Forgets this device here. Nothing on the device changes.")),
+        S.confirm === name
+          ? [button("Keep it", () => { S.confirm = null; draw(); }), button(`Remove ${name}`, () => task("remove", async () => {
+            await invoke("remove_device", { name });
+            delete S.status[name];
+            await load();
+            S.page = "devices";
+          }), { disabled: !!S.busy })]
+          : button("Remove…", () => { S.confirm = name; draw(); }))),
+    ];
+  },
+};
+
+// How long poses took to arrive, one chart per way they came, on the same scale. One column
+// per ms, and the last one for everything slower.
+function delayCharts(all) {
+  const count = (bins) => bins.reduce((a, b) => a + b, 0);
+  const last = all[0].bins.length - 1;
+  // Stop after the slowest pose, but always show past the limit.
+  const end = Math.max(30, ...all.map((d) => d.bins.findLastIndex((n) => n > 0) + 1));
+  const highest = Math.max(...all.flatMap((d) => d.bins.map((n) => (100 * n) / count(d.bins))));
+  const top = [10, 20, 40, 60, 80, 100].find((t) => t >= highest);
+  const at = (ms) => `left:${(100 * ms) / end}%`;
+  const one = ({ path, bins }, first) => {
+    const share = (n) => (100 * n) / count(bins);
+    const column = (n, ms) => {
+      const range = ms === last ? `${ms} ms or more` : `${ms} to ${ms + 1} ms`;
+      return el("div", { class: ms > end * 0.55 ? "column left" : "column", "data-tip": `${range}: ${n} poses (${share(n).toFixed(1)}%)` },
+        n ? el("div", { style: `height:${(100 * share(n)) / top}%` }) : null);
+    };
+    return el("figure", { class: "chart" },
+      el("figcaption", {}, path),
+      el("div", { class: "plot", role: "img", "aria-label": `Delays of ${count(bins)} poses over ${path}, in columns of 1 ms` },
+        [top, top / 2].map((t) => el("div", { class: "grid", style: `bottom:${(100 * t) / top}%` }, el("span", {}, `${t}%`))),
+        first ? el("div", { class: "limit", style: at(DELAY_LIMIT) }, el("span", {}, `Limit for the typical pose: ${DELAY_LIMIT} ms`)) : null,
+        el("div", { class: "columns" }, bins.slice(0, end).map(column))),
+      el("div", { class: "ticks" }, Array.from({ length: Math.floor(end / 5) + 1 }, (_, i) => i * 5)
+        .map((ms) => el("span", { style: at(ms) }, ms === last ? `${ms}+` : ms ? String(ms) : "0 ms"))));
+  };
+  return el("div", { class: "charts" },
+    el("h2", {}, "How long poses took to arrive"),
+    p("dim small", "Share of poses by delay, from the middle of the exposure. The robot uses whichever copy arrives first."),
+    all.map((d, i) => one(d, i === 0)));
+}
+
+function testPage() {
+  const test = S.page;
+  const name = S.who;
+  const running = S.busy === `${name}/${test}`;
+  const run = lastRun(test);
+  const start = () => task(`${name}/${test}`, async () => {
+    await invoke("run_test", { name, test });
+    S.runs = await invoke("runs");
+  });
+  const taken = test !== "health" && S.status[name]?.running;
+  const state = running ? ["", "Running…"] : run ? (run.passed ? ["good", "Passed"] : ["bad", "Failed"]) : ["dim", "Not run yet"];
+  return el("div", { class: "split" },
+    el("section", {}, el("h2", {}, "What to do"), el("ol", {}, TESTS[test].steps.map((s) => el("li", {}, s))),
+      taken ? el("div", { class: "row" }, p("warn", "Lodestone is using the camera. Stop it to run this test."), startStop(name)) : null,
+      el("div", { class: "row" }, button(run ? "Run again" : "Run", start, { class: "go", disabled: !!S.busy || taken }), el("strong", { class: state[0], role: "status" }, state[1])),
+      run?.delays?.length ? delayCharts(run.delays) : null),
+    el("section", {}, el("h2", {}, `Measured on ${name}`),
+      !run ? p("dim", "Results show here after a run.") : [
+        el("div", { class: "list" }, run.measures.map((m) => el("div", { class: "measure" },
+          el("span", {}, m.name), el("span", { class: m.ok ? (m.limit === "Worth a look" ? "warn" : "good") : "bad" }, m.value), el("span", { class: "dim" }, m.limit)))),
+        p("dim small", `${when(run.when)}, Lodestone ${run.version}`)]));
+}
+
+window.addEventListener("load", () => load().then(() => { draw(); refresh(); look(); startConfig(); }, (e) => { S.message.devices = ["bad", String(e)]; draw(); }));
+setInterval(() => { if (["devices", "page"].includes(S.page) && !document.hidden) refresh(); }, 15000);
+document.addEventListener("visibilitychange", look);
