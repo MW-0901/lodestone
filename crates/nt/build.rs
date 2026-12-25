@@ -109,20 +109,25 @@ fn unpack(archive: &Path, file: &str, out: &Path) {
         "{} is not the pinned file: SHA-256 is {got:?}, expected {want}",
         archive.display()
     );
-    let windows = file.contains("-windows");
-    let libraries = if windows { "*.lib" } else { "*.a" };
-    let status = Command::new("unzip")
-        .arg("-qo")
-        .arg(&copy)
-        .args([libraries, "-d"])
-        .arg(out)
+    // Windows has no unzip, but its own tar opens zip files. Git's tar can't, so name it in full.
+    let mut c = if file.contains("-windows") && cfg!(windows) {
+        let mut c = Command::new(r"C:\Windows\System32\tar.exe");
+        c.arg("-xf").arg(&copy).arg("-C").arg(out).arg("*.lib");
+        c
+    } else {
+        let mut c = Command::new("unzip");
+        let libraries = if file.contains("-windows") {
+            "*.lib"
+        } else {
+            "*.a"
+        };
+        c.arg("-qo").arg(&copy).args([libraries, "-d"]).arg(out);
+        c
+    };
+    let status = c
         .status()
-        .expect("run unzip (install it if it is missing)");
-    assert!(
-        status.success(),
-        "unzip failed to unpack {}",
-        archive.display()
-    );
+        .unwrap_or_else(|e| panic!("run {:?}: {e}", c.get_program()));
+    assert!(status.success(), "couldn't unpack {}", archive.display());
     let _ = fs::remove_file(&copy);
 }
 
