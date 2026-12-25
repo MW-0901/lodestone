@@ -18,27 +18,6 @@ coordinates. All times are NetworkTables server time, which is the robot's clock
 
 Nothing is sent until Lodestone is connected and knows the robot's clock.
 
-## Example
-
-[LodestoneCamera.java](examples/LodestoneCamera.java) is one class to copy into your robot code, for
-WPILib 2026. It adds every measurement to your pose estimator with its standard deviations, skips
-bad ones, sends `robotPose` back, and says whether the camera is connected and sees tags.
-
-```java
-private final SwerveDrivePoseEstimator estimator =
-    new SwerveDrivePoseEstimator(kinematics, gyro.getRotation2d(), modulePositions(), new Pose2d());
-private final LodestoneCamera front = new LodestoneCamera("front", estimator);
-
-@Override
-public void periodic() {
-  estimator.update(gyro.getRotation2d(), modulePositions()); // wheels and gyro
-  front.update(); // vision, and robotPose back to the camera
-}
-```
-
-It works with any of WPILib's pose estimators. It has been run against a pretend swerve robot on a
-computer, but not on a real robot yet.
-
 ## pose
 
 One robot pose for every camera frame that gives one, up to about 354 a second. AdvantageScope can
@@ -67,8 +46,8 @@ deviations, so use `measurement` for a pose estimator.
 estimator doesn't account for how often measurements come. Each one moves the estimate by
 1 / (1 + vision / state) of the difference, where *vision* is the standard deviation you give it and
 *state* is the estimator's own, 0.1 unless you change it. Unscaled, 1 cm would move it 91% of the way
-on every frame, and wheel odometry would hardly count. The example multiplies x and y by 100, which
-makes that 9% a frame, or most of the way in about 30 ms.
+on every frame, and wheel odometry would hardly count. Multiply them by a number
+you tune on your robot: 100 would make that 9% a frame, or most of the way in about 30 ms.
 
 **Check poses before using them.** Skip any that are off the field, more than 100 ms old, or more
 than 5 ms in the future.
