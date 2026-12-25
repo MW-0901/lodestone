@@ -148,10 +148,19 @@ jobs:
         run: cargo test --locked --release -p lodestar-core
       - name: Build
         run: cargo build --locked --release -p lodestar
+      # Windows doesn't come with it, and Microsoft lets programs bring their own copy
+      - name: Add the Visual C++ runtime
+        run: |
+          mkdir target/windows
+          cp target/release/lodestar.exe target/windows/
+          vs=$(cygpath "$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)")
+          crt=$(ls -d "$vs"/VC/Redist/MSVC/14*/x64/Microsoft.VC14*.CRT | sort -V | tail -1)
+          cp "$crt"/{msvcp140,vcruntime140,vcruntime140_1}.dll target/windows/
+          ls -l target/windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lodestar-windows
-          path: target/release/lodestar.exe
+          path: target/windows/
           if-no-files-found: error
           retention-days: 7
 

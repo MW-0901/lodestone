@@ -41,6 +41,7 @@ rm -r "${out:?}/$name"
 
 start windows-x86_64
 install -m 644 "$built/lodestar-windows/lodestar.exe" "$out/$name/Lodestar.exe"
+install -m 644 "$built"/lodestar-windows/*.dll "$out/$name/"
 install -m 644 "$lodestone" "$out/$name/lodestone-aarch64"
 zipped
 
