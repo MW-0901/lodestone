@@ -57,8 +57,11 @@ and open `lodestar` inside, or [build it](development.md#lodestar) if there's no
 WebKitGTK 4.1. Under **Devices**, pick the Pi if it was
 found on your network. Otherwise, use **Add over the network**. Lodestar signs in over SSH.
 
-Press **Start**. The first time, this installs Lodestone in `~/.lodestar` on the Pi. After that, Start also updates the Pi whenever your
-copy of Lodestar has something newer.
+Press **Start**. The first time, this installs Lodestone in `~/.lodestar` on the Pi. After that, Start
+also updates the Pi whenever your copy of Lodestar has something newer. It never puts an older version on.
+
+Lodestar asks GitHub for a newer release when it opens, and shows **Update and reopen** if there's
+one. It downloads that, checks it against the release's `SHA256SUMS`, and replaces its own folder.
 
 **Setup guide** in Lodestar has the rest of the steps in order, with a button for each, and checks
 off the ones it sees done.

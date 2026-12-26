@@ -3,6 +3,7 @@ use crate::Result;
 use crate::control;
 use crate::ssh::{Login, Session};
 use crate::store::{Store, load_key};
+use crate::update::{OURS, is_newer};
 use lodestone_common::settings::Settings;
 use russh::keys::PrivateKey;
 use serde::{Deserialize, Serialize};
@@ -250,11 +251,20 @@ fn sha256(data: &[u8]) -> String {
     sum.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Replaces the Lodestone program on the device. The old one stays until the new one has arrived whole and has run. If Lodestar had Lodestone running, it's
+/// Replaces the Lodestone program on the device, but never with an older version. The old one stays until the new one has arrived whole and has run. If Lodestar had Lodestone running, it's
 /// started again.
 pub async fn install(store: &Store, device: &Device, package: &Package) -> Result<String> {
     let ssh = device.connect(store).await?;
     let result = async {
+        let has = format!("\"$HOME/{PROGRAM}\" version 2>/dev/null || true");
+        let has = ssh.run(&has, b"", SHORT).await?.stdout;
+        if is_newer(&has, OURS) {
+            return Err(format!(
+                "{} has Lodestone {}, which is newer than this Lodestar's {OURS}. Update Lodestar instead.",
+                device.title(),
+                has.trim()
+            ));
+        }
         let version = install_on(&ssh, &package.program).await?;
         let was_running = control::shut_down(&ssh).await?;
         let note = format!(

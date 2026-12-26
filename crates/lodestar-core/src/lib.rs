@@ -13,5 +13,6 @@ pub mod repo;
 pub mod saved;
 pub mod ssh;
 pub mod store;
+pub mod update;
 
 pub type Result<T> = std::result::Result<T, String>;

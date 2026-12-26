@@ -5,6 +5,7 @@ use lodestar_core::{
     playback::{self, Playback},
     repo, saved,
     store::Store,
+    update,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -62,8 +63,10 @@ impl Shipped {
 struct Status {
     #[serde(flatten)]
     device: device::Status,
-    /// It has exactly what this Lodestar would install.
-    current: bool,
+    /// Start installs this Lodestar's version first.
+    installs: bool,
+    /// It has a newer version, which stays.
+    newer: bool,
 }
 
 #[tauri::command]
@@ -88,8 +91,15 @@ async fn status(
 ) -> Result<Status> {
     let device = store.device(&name)?.status(&store).await?;
     let ours = shipped.package(&app).ok().map(|p| &p.id);
-    let current = ours.is_some() && device.package.as_ref() == ours;
-    Ok(Status { device, current })
+    let has = device.version.as_deref();
+    let newer = has.is_some_and(|v| update::is_newer(v, update::OURS));
+    let same = ours.is_some() && device.package.as_ref() == ours;
+    let installs = !newer && !same;
+    Ok(Status {
+        device,
+        installs,
+        newer,
+    })
 }
 
 #[tauri::command]
@@ -464,6 +474,41 @@ fn stop_flashing(flashing: State<Flashing>) {
     flashing.progress.stop();
 }
 
+/// The version Lodestar can update to, if there's a newer one.
+#[tauri::command(async)]
+fn check_update() -> Result<Option<String>> {
+    update::check()
+}
+
+#[derive(Default)]
+struct Updating(flash::Progress);
+
+/// Closes this Lodestar and opens the new one.
+#[tauri::command(async)]
+fn update_lodestar(
+    app: AppHandle,
+    flashing: State<Flashing>,
+    updating: State<Updating>,
+    version: String,
+) -> Result<()> {
+    let Ok(_busy) = flashing.busy.try_lock() else {
+        return Err("Lodestar is writing to a drive. Update when that's done.".into());
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    let new = update::update(&exe, &folder.join("update"), &version, &updating.0)?;
+    update::open(&new)?;
+    app.exit(0);
+    Ok(())
+}
+
+/// How many bytes of how many it has.
+#[tauri::command]
+fn update_progress(updating: State<Updating>) -> (u64, u64) {
+    let (_, done, total) = updating.0.now();
+    (done, total)
+}
+
 #[tauri::command]
 fn about() -> (&'static str, &'static str) {
     (env!("CARGO_PKG_VERSION"), include_str!("../licenses.txt"))
@@ -493,7 +538,11 @@ fn main() {
         .manage(Flashing::default())
         .manage(saved::Download::default())
         .manage(Opened::default())
+        .manage(Updating::default())
         .setup(|app| {
+            if let Ok(exe) = std::env::current_exe() {
+                update::clean(&exe);
+            }
             let dir = match std::env::var_os("LODESTAR_DATA") {
                 Some(d) => d.into(),
                 None => app.path().app_data_dir()?,
@@ -543,6 +592,9 @@ fn main() {
             recording_picture,
             downloaded,
             stop_download,
+            check_update,
+            update_lodestar,
+            update_progress,
             about
         ])
         .run(tauri::generate_context!())
