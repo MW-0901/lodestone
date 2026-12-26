@@ -1,0 +1,100 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "io.github.mw-0901",
+    "module": "lodestonelib-java",
+    "version": "0.5.0-rc.7",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.4.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 25,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "lodestonelib-java-0.5.0-rc.7.jar",
+          "url": "lodestonelib-java-0.5.0-rc.7.jar",
+          "size": 25085,
+          "sha512": "035eba2e497908f25fa74819c3d6ce10082b13b5c50250a1baa763169aa3a2c4de7b4a0102db2394d0865ee6b2b25597eb282f2a9a2fd0cb65fc24cb20c153fd",
+          "sha256": "ad895c802b6b7f71d3459c543ac2ac38be378786b75ca4c4ce3b9b2554d4f519",
+          "sha1": "9b211f15a2f84b1efd59e92a4ff451d24f23d773",
+          "md5": "a5e03a584d07f0c77ea11a9fe72eb0a5"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 25,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "lodestonelib-java-0.5.0-rc.7.jar",
+          "url": "lodestonelib-java-0.5.0-rc.7.jar",
+          "size": 25085,
+          "sha512": "035eba2e497908f25fa74819c3d6ce10082b13b5c50250a1baa763169aa3a2c4de7b4a0102db2394d0865ee6b2b25597eb282f2a9a2fd0cb65fc24cb20c153fd",
+          "sha256": "ad895c802b6b7f71d3459c543ac2ac38be378786b75ca4c4ce3b9b2554d4f519",
+          "sha1": "9b211f15a2f84b1efd59e92a4ff451d24f23d773",
+          "md5": "a5e03a584d07f0c77ea11a9fe72eb0a5"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "lodestonelib-java-0.5.0-rc.7-sources.jar",
+          "url": "lodestonelib-java-0.5.0-rc.7-sources.jar",
+          "size": 13466,
+          "sha512": "4e3f259689a0588c095f827fefd8287a5de5246d7a47051605615a1fa5f95b145f625f794e24b4b7fe7818ea01a2539713ba39787ff2438669f67d4f68706d53",
+          "sha256": "d8372fbe28a3d97d4fb847110429d78ce5582eaffc251ff55e9a0071a00e806b",
+          "sha1": "cc7ffbdedbfa023fd02229e19822d353644c658e",
+          "md5": "acfe1da1942512b0af1b39e2ea3cbd11"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "lodestonelib-java-0.5.0-rc.7-javadoc.jar",
+          "url": "lodestonelib-java-0.5.0-rc.7-javadoc.jar",
+          "size": 4166296,
+          "sha512": "7504d0f7cd6a2cf5ebc682681160579ff926cbd83642437dce0c195612a3c6ef1d54c0625d09838379ca5e59e7ba6401b2278b4590f84dcfb4d191062f500468",
+          "sha256": "1f34d82bf072476c134ef3d50ad754d790809e7f07446c1dc1b0194fa96f0367",
+          "sha1": "c58ff6b49b85919275e3b262cc235a50d0fb76f7",
+          "md5": "f4df3c915a690837099b95419f8b4d41"
+        }
+      ]
+    }
+  ]
+}

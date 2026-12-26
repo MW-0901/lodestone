@@ -1,0 +1,20 @@
+{
+  "fileName": "LodestoneLib.json",
+  "name": "LodestoneLib",
+  "version": "0.5.0-rc.7",
+  "uuid": "6e1dc41c-c207-42fc-9281-352492e6e6a7",
+  "wpilibVersion": "2027.1-1",
+  "mavenUrls": [
+    "https://raw.githubusercontent.com/MW-0901/lodestone/maven"
+  ],
+  "jsonUrl": "https://raw.githubusercontent.com/MW-0901/lodestone/maven/LodestoneLib.json",
+  "javaDependencies": [
+    {
+      "groupId": "io.github.mw-0901",
+      "artifactId": "lodestonelib-java",
+      "version": "0.5.0-rc.7"
+    }
+  ],
+  "jniDependencies": [],
+  "cppDependencies": []
+}
