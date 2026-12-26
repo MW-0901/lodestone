@@ -165,6 +165,7 @@ jobs:
       # Windows doesn't come with it, and Microsoft lets programs bring their own copy
       - name: Add the Visual C++ runtime
         run: |
+          rm -rf target/windows # may come back with the cache
           mkdir target/windows
           cp target/release/lodestar.exe target/windows/
           vs=$(cygpath "$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)")
