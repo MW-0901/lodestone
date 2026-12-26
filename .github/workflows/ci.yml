@@ -71,6 +71,20 @@ jobs:
       - name: Check that the lists are up to date
         run: tools/licenses/update.sh --check
 
+  vendordep:
+    name: Library for robot code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: cd vendordep && ./gradlew --no-daemon build
+
   device:
     name: Build Lodestone for the Pi
     runs-on: ubuntu-24.04

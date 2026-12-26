@@ -1,2 +1,4 @@
 # The same line endings everywhere, or Windows breaks the shell scripts
 * text=auto eol=lf
+# Windows' batch files need its own
+*.bat text eol=crlf

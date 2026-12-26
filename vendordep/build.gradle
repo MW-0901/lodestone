@@ -1,0 +1,119 @@
+// Builds LodestoneLib. Needs JDK 25 or newer; the one that comes with WPILib 2027 works.
+//
+//   ./gradlew build      compiles and runs the tests
+//   ./gradlew publish    writes build/site: the Maven folder and the vendordep JSON to host
+
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+// The vendordep JSON is the one place that holds the version and the names.
+def vendordep = new JsonSlurper().parse(file('LodestoneLib.json'))
+def artifact = vendordep.javaDependencies[0]
+group = artifact.groupId
+version = artifact.version
+if (version != vendordep.version) {
+    throw new GradleException('LodestoneLib.json has two different versions')
+}
+
+def wpilib = '2027.1-1.0-beta'
+
+repositories {
+    maven { url = 'https://frcmaven.wpi.edu/artifactory/release' }
+    mavenCentral()
+}
+
+configurations {
+    // WPILib's native libraries, which the tests need
+    natives
+}
+
+dependencies {
+    // Robot projects already have WPILib, so it isn't listed as a dependency of the library.
+    for (name in ['hal', 'ntcore', 'wpilibj', 'wpimath', 'wpiunits', 'wpiutil']) {
+        compileOnly "org.wpilib.${name}:${name}-java:${wpilib}"
+        testImplementation "org.wpilib.${name}:${name}-java:${wpilib}"
+    }
+    compileOnly 'org.ejml:ejml-java9module:0.46.0'
+    testImplementation 'org.ejml:ejml-java9module:0.46.0'
+    compileOnly 'us.hebi.quickbuf:quickbuf-runtime:1.4'
+    testImplementation 'us.hebi.quickbuf:quickbuf-runtime:1.4'
+    testRuntimeOnly "org.wpilib.datalog:datalog-java:${wpilib}"
+    testRuntimeOnly "org.wpilib.wpinet:wpinet-java:${wpilib}"
+    for (name in ['datalog', 'hal', 'ntcore', 'wpimath', 'wpinet', 'wpiutil']) {
+        natives "org.wpilib.${name}:${name}-cpp:${wpilib}:${nativePlatform()}@zip"
+    }
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
+}
+
+static String nativePlatform() {
+    def os = System.getProperty('os.name')
+    def arch = System.getProperty('os.arch') in ['aarch64', 'arm64'] ? 'arm64' : 'x86-64'
+    os.startsWith('Mac') ? 'osxuniversal' : (os.startsWith('Windows') ? 'windows' : 'linux') + arch
+}
+
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+jar {
+    from 'LICENSE'
+}
+
+def unpackNatives = tasks.register('unpackNatives', Sync) {
+    from { configurations.natives.collect { zipTree(it) } }
+    include '**/shared/*'
+    exclude '**/*.debug'
+    eachFile { path = name }
+    includeEmptyDirs = false
+    into layout.buildDirectory.dir('natives')
+}
+
+test {
+    useJUnitPlatform()
+    dependsOn unpackNatives
+    def natives = layout.buildDirectory.dir('natives').get().asFile.path
+    systemProperty 'java.library.path', natives
+    systemProperty 'java.io.tmpdir', temporaryDir.path
+    // The libraries load each other.
+    environment 'LD_LIBRARY_PATH', natives
+    environment 'DYLD_LIBRARY_PATH', natives
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+        showStandardStreams = true
+    }
+}
+
+publishing {
+    publications {
+        library(MavenPublication) {
+            artifactId = artifact.artifactId
+            from components.java
+        }
+    }
+    repositories {
+        maven { url = layout.buildDirectory.dir('site/maven') }
+    }
+}
+
+publish {
+    doLast {
+        copy {
+            from 'LodestoneLib.json'
+            into layout.buildDirectory.dir('site')
+        }
+    }
+}

@@ -13,6 +13,7 @@ Lodestone and Lodestar are written in Rust.
 | `crates/nt/` | NetworkTables, with WPILib's own library, and UDP |
 | `crates/lodestar/` | Lodestar, the desktop app |
 | `crates/lodestar-core/` | What Lodestar does: finding devices, SSH, installing and testing |
+| `vendordep/` | [LodestoneLib](../vendordep/README.md), the Java library for robot code |
 | `driver/` | Patch for Raspberry Pi's OV9281 driver, a Makefile that applies it, and what loads it |
 | `tools/device-build/` | Builds what goes on the Pi |
 | `tools/device-image/` | Makes the image for a Luma, and starts it in QEMU with a pretend camera |
