@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lodestone_common::config::{self, Config, HOLD_TIMING};
+use lodestone_common::config::{self, Config, FIELD_LENGTH_M, FIELD_WIDTH_M, HOLD_TIMING};
 use lodestone_common::field::{Layout, layout_info, parse_layout, visible_tags};
 use lodestone_common::gate::TrackGate;
 use lodestone_common::geometry::limelight_mount_to_robot_to_camera;
@@ -242,6 +242,26 @@ fn config_matches_python() {
     }
 }
 
+/// The Python used the field coordinates from before 2027: from the blue alliance's corner, with +X
+/// toward the red alliance.
+fn old_pose(v: &[Value]) -> Pose2d {
+    let p = pose(v);
+    Pose2d::new(
+        FIELD_LENGTH_M / 2.0 - p.x,
+        FIELD_WIDTH_M / 2.0 - p.y,
+        p.theta + std::f64::consts::PI,
+    )
+}
+
+/// The same for a 4x4 by rows, on a field of this size.
+fn old_transform(m: &Value, [length, width]: [f64; 2]) -> Value {
+    let mut m: Vec<f64> = list(m).iter().map(num).collect();
+    m[3] -= length / 2.0;
+    m[7] -= width / 2.0;
+    m[..8].iter_mut().for_each(|v| *v = -*v);
+    json!(m)
+}
+
 #[test]
 fn field_matches_python() {
     let f = fixture("field.json");
@@ -251,11 +271,13 @@ fn field_matches_python() {
             case["text"].as_str().unwrap(),
         );
         match (parse_layout(name, text), case["tags"].as_array()) {
-            (Ok((layout, _)), Some(want)) => {
+            (Ok((layout, info)), Some(want)) => {
+                let size = info.field_m.unwrap_or([FIELD_LENGTH_M, FIELD_WIDTH_M]);
                 assert_eq!(layout.len(), want.len(), "{text}");
                 for (tag, want) in layout.tags().iter().zip(want) {
                     assert_eq!(tag.id, int(&want[0]));
-                    assert_close(tag.field_to_tag.transpose().iter().copied(), &want[1], text);
+                    let want = old_transform(&want[1], size);
+                    assert_close(tag.field_to_tag.transpose().iter().copied(), &want, text);
                 }
             }
             (Err(_), None) => {}
@@ -277,7 +299,7 @@ fn field_matches_python() {
         let m: Vec<f64> = list(&case["mount"]).iter().map(num).collect();
         cfg.robot_to_camera =
             limelight_mount_to_robot_to_camera(m[0], m[1], m[2], m[3], m[4], m[5]);
-        let field_to_cam = pose(list(&case["pose"])).to_matrix() * cfg.robot_to_camera;
+        let field_to_cam = old_pose(list(&case["pose"])).to_matrix() * cfg.robot_to_camera;
         let max = &case["max"];
         let got = visible_tags(&cfg, &layout, &field_to_cam, num(&max[0]), num(&max[1]));
         let want = list(&case["tags"]);
@@ -371,7 +393,8 @@ fn tracker_matches_python() {
                 let useful = step[2].as_bool().unwrap();
                 tracker.on_frame(&cfg, num(&step[0]), tracker.y, &tags, useful);
             }
-            let y = tracker.next_strip(&cfg, num(&step[3]), step[4].as_array().map(|p| pose(p)));
+            let y =
+                tracker.next_strip(&cfg, num(&step[3]), step[4].as_array().map(|p| old_pose(p)));
             assert_eq!(
                 json!([y, tracker.state() as i32]),
                 *want,

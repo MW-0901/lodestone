@@ -1,6 +1,9 @@
-//! Message layouts of docs/protocol.md v1.
+//! Message layouts of docs/protocol.md.
 
 use crate::Measurement;
+
+/// The first value of every message. 2 moved poses to WPILib 2027's field coordinates.
+pub const VERSION: f64 = 2.0;
 
 /// WPILib's Pose2d struct layout: x, y (m), heading (rad), little-endian doubles.
 /// AdvantageScope and `getStructTopic(name, Pose2d.struct)` read it as is.
@@ -17,7 +20,7 @@ pub const POSE2D_SCHEMAS: [(&str, &str); 3] = [
 pub fn measurement(seq: u64, capture_us: f64, m: &Measurement) -> [f64; 11] {
     let [std_x, std_y, std_theta] = m.std_devs;
     [
-        1.0,
+        VERSION,
         seq as f64,
         capture_us,
         m.x,
@@ -60,7 +63,7 @@ impl Packet {
         }
         let mut buf = [0; _];
         buf[..4].copy_from_slice(b"LDST");
-        buf[4] = 1;
+        buf[4] = VERSION as u8;
         buf[5] = n as u8;
         buf[6..6 + n].copy_from_slice(name.as_bytes());
         Some(Self { buf, head: 6 + n })
@@ -76,7 +79,8 @@ impl Packet {
 /// The values in a UDP copy, if that's what it is.
 pub fn read_packet(packet: &[u8]) -> Option<[f64; 11]> {
     let (head, values) = packet.split_last_chunk::<88>()?;
-    if !head.starts_with(b"LDST\x01") || head.get(5) != Some(&((head.len().wrapping_sub(6)) as u8))
+    if !head.starts_with(&[b'L', b'D', b'S', b'T', VERSION as u8])
+        || head.get(5) != Some(&((head.len().wrapping_sub(6)) as u8))
     {
         return None;
     }
@@ -115,7 +119,7 @@ mod tests {
         assert_eq!(
             measurement(7, 123456789.5, &M),
             [
-                1.0,
+                2.0,
                 7.0,
                 123456789.5,
                 1.25,
@@ -132,10 +136,10 @@ mod tests {
 
     #[test]
     fn packets_match_python() {
-        // b"LDST" + bytes([1, 7]) + b"cam-one" + struct.pack("<11d", 1, 7, 123456789.5, 1.25,
-        // -2.5, 0.1, 0.01, 0.02, 0.03, 2, 1), as the Python built it
+        // b"LDST" + bytes([2, 7]) + b"cam-one" + struct.pack("<11d", 2, 7, 123456789.5, 1.25,
+        // -2.5, 0.1, 0.01, 0.02, 0.03, 2, 1), as Python builds it
         let python = concat!(
-            "4c445354010763616d2d6f6e65000000000000f03f0000000000001c4000000056346f9d41000000",
+            "4c445354020763616d2d6f6e6500000000000000400000000000001c4000000056346f9d41000000",
             "000000f43f00000000000004c09a9999999999b93f7b14ae47e17a843f7b14ae47e17a943fb81e85",
             "eb51b89e3f0000000000000040000000000000f03f",
         );

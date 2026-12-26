@@ -2,7 +2,7 @@
 //! wrong. Meant to be read by whoever wants to know what to improve.
 use super::read::{events, json, rows};
 use crate::serve::recordings;
-use lodestone_common::Config;
+use lodestone_common::config::{Config, FIELD_LENGTH_M, FIELD_WIDTH_M};
 use lodestone_common::field::{Layout, resolve_layout};
 use lodestone_common::geometry::{translation, wrap};
 use lodestone_common::settings::{Settings, SettingsStore, expand_user};
@@ -336,6 +336,15 @@ struct Angles {
     layout: Layout,
     /// On the robot.
     camera: Vector3<f64>,
+    /// How to bring its poses to today's field coordinates, for recordings from before 0.5.0-rc.6.
+    old: Option<Old>,
+}
+
+/// Poses from the blue alliance's corner, with +X toward the red alliance.
+enum Old {
+    Field,
+    /// Bench mode's tag stood in the middle and faced the same way as now.
+    Bench,
 }
 
 impl Angles {
@@ -355,11 +364,26 @@ impl Angles {
             resolve_layout(name, store.layout_dirs())?.load().ok()?.0
         };
         let camera = translation(&Config::from_settings(&s).robot_to_camera);
-        Some(Self { layout, camera })
+        let old = match (meta["field_origin"].is_null(), meta["bench"] == true) {
+            (false, _) => None,
+            (true, false) => Some(Old::Field),
+            (true, true) => Some(Old::Bench),
+        };
+        Some(Self {
+            layout,
+            camera,
+            old,
+        })
     }
 
     fn degrees(&self, tag: i32, [x, y, theta]: [f64; 3]) -> Option<f64> {
         let tag = self.layout.get(tag)?;
+        let (cx, cy) = (x - FIELD_LENGTH_M / 2.0, y - FIELD_WIDTH_M / 2.0);
+        let (x, y, theta) = match self.old {
+            None => (x, y, theta),
+            Some(Old::Field) => (-cx, -cy, theta + std::f64::consts::PI),
+            Some(Old::Bench) => (cx, cy, theta),
+        };
         let (sin, cos) = theta.sin_cos();
         let c = self.camera;
         let camera = Vector3::new(x + cos * c.x - sin * c.y, y + sin * c.x + cos * c.y, c.z);

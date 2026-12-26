@@ -61,7 +61,7 @@ pub struct Options {
     pub udp_port: u16,
 }
 
-/// One robot pose, blue origin, meters and radians.
+/// One robot pose in WPILib 2027's field coordinates, meters and radians.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Measurement {
     pub x: f64,
@@ -463,7 +463,13 @@ impl Link {
         if self.check().is_none() {
             return;
         }
-        let values = [1.0, f64::from(state), fps, f64::from(strip_y), temp_c];
+        let values = [
+            wire::VERSION,
+            f64::from(state),
+            fps,
+            f64::from(strip_y),
+            temp_c,
+        ];
         ffi::set_double_array(self.pubs.status, 0, &values);
         self.inst.flush();
     }
@@ -473,7 +479,7 @@ impl Link {
     pub fn robot_poses(&self, out: &mut Vec<(f64, f64, f64, f64)>) {
         out.clear();
         ffi::read_double_arrays(self.pose_sub, |v| {
-            if let &[1.0, time_us, x, y, theta] = v {
+            if let &[wire::VERSION, time_us, x, y, theta] = v {
                 out.push((time_us * 1e-6, x, y, theta));
             }
         });

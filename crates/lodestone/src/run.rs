@@ -383,7 +383,7 @@ fn about_run(
     json!({
         "args": {"camera": if replay { "replay" } else { "v4l2" }}, "bench": bench, "settings": s,
         "settings_changed": changed, "settings_commit": version.as_ref().map(|v| &v.0),
-        "settings_uncommitted": version.as_ref().map(|v| v.1), "layout": s.field_layout,
+        "settings_uncommitted": version.as_ref().map(|v| v.1), "layout": s.field_layout, "field_origin": "center",
         "camera_matrix": k, "distortion": cfg.distortion,
         "robot_to_camera": (0..4).map(mount).collect::<Vec<_>>(), "tag_size_m": cfg.tag_size_m,
         "exposure_s": cfg.exposure_s, "frame_period_s": cfg.frame_period_s,

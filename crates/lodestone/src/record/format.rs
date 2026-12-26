@@ -45,7 +45,10 @@ pub const FRAMES: &[(&str, &str)] = &[
         "gate decision: ok | new_pending | new_confirm | rej_pending | reset | (empty)",
     ),
     ("pub", "1 if a measurement was published to the robot"),
-    ("x", "published pose x (m, field, blue origin)"),
+    (
+        "x",
+        "published pose x (m, from the field center, + toward blue)",
+    ),
     ("y", "published pose y (m)"),
     ("th", "published heading (rad)"),
     ("sx", "published std dev x (m)"),

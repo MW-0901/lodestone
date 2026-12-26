@@ -115,7 +115,7 @@ impl Robot {
         let r = &mut self.received;
         ffi::read_double_arrays(self.status, |_| r.statuses += 1);
         ffi::read_double_arrays(self.measurement, |v| {
-            let &[1.0, seq, capture_us, x, y, theta, ..] = v else {
+            let &[wire::VERSION, seq, capture_us, x, y, theta, ..] = v else {
                 return;
             };
             r.poses += 1;
@@ -158,7 +158,9 @@ impl Robot {
         });
         let mut buf = [0; 256];
         while let Ok(n) = self.udp.recv(&mut buf) {
-            if let Some(&[1.0, seq, capture_us, ..]) = wire::read_packet(&buf[..n]).as_ref() {
+            if let Some(&[wire::VERSION, seq, capture_us, ..]) =
+                wire::read_packet(&buf[..n]).as_ref()
+            {
                 self.udp_copies.push((seq, (now_us - capture_us) / 1e3));
             }
         }

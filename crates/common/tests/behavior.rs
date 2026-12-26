@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use lodestone_common::config::{Config, HOLD_TIMING, STRIP_H};
 use lodestone_common::field::{
-    DEFAULT_LAYOUT, Layout, LayoutSource, available_layouts, resolve_layout,
+    DEFAULT_LAYOUT, Layout, LayoutSource, available_layouts, parse_layout, resolve_layout,
 };
 use lodestone_common::gate::{TrackGate, model_std_devs};
 use lodestone_common::settings::SettingsStore;
@@ -337,4 +337,24 @@ fn layout_folders_follow_the_settings_file() {
     let store = SettingsStore::new("/srv/a/../robot/settings.json");
     assert_eq!(store.layout_dirs()[0], PathBuf::from("/srv/robot/layouts"));
     assert_eq!(store.layout_dirs().len(), 2);
+}
+
+#[test]
+fn both_kinds_of_wpilib_layout_give_the_same_tags() {
+    // The first two tags of WPILib 2027's 2026-rebuilt-welded.json
+    let new = r#"{"field-dimensions": {"length": 16.541, "width": 8.069}, "field-tags": [
+        {"ID": 1, "pose": {
+            "translation": {"x": -3.6074798000000112, "y": -3.3902756000000087, "z": 0.889},
+            "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}},
+        {"ID": 2, "pose": {
+            "translation": {"x": -3.644919400000011, "y": -0.603540000000009, "z": 1.12395},
+            "rotation": {"quaternion": {
+                "W": -0.7071067811865475, "X": 0.0, "Y": 0.0, "Z": 0.7071067811865476}}}}]}"#;
+    let (new, info) = parse_layout("2027.json", new).unwrap();
+    assert_eq!(info.origin, "field center");
+    let shipped = default_layout();
+    for tag in new.tags() {
+        let difference = tag.field_to_tag - shipped.get(tag.id).unwrap().field_to_tag;
+        assert!(difference.amax() < 1e-6, "{difference}");
+    }
 }

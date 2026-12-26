@@ -82,7 +82,7 @@ These are on the camera page, which is also at `http://<address of the Pi>:5800/
 | Team number or server | Where poses go. Without it they go nowhere |
 | Camera mount | Where the camera sits on the robot. If it's wrong, so is every pose |
 | Lens calibration | Tag distances and angles depend on it |
-| Field layout | Where the tags are. WPILib CSV and JSON and Limelight `.fmap` files can be imported |
+| Field layout | Where the tags are. WPILib CSV and JSON (2027 and older) and Limelight `.fmap` files can be imported |
 
 Settings are saved on the Pi in `~/.config/lodestone/settings.json`.
 

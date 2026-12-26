@@ -1,8 +1,11 @@
-# Robot protocol, version 1
+# Robot protocol, version 2
 
 The robot runs the NetworkTables 4 server, as every FRC robot does, and Lodestone connects to it.
 All topics are under `/lodestone/<name>/`, where `<name>` is the camera's name, `lodestone` unless
 you change it.
+
+Version 2 is for WPILib 2027. Version 1, up to Lodestone 0.5.0-rc.5, measured from the blue
+alliance's corner with +X toward the red alliance, as WPILib did until 2026.
 
 | Topic | Direction | Type | |
 |---|---|---|---|
@@ -13,8 +16,9 @@ you change it.
 
 A [UDP copy](#udp-copy) of each measurement usually arrives sooner.
 
-**Units:** meters, radians and microseconds. Poses are the robot's, in WPILib's blue-origin field
-coordinates. All times are NetworkTables server time, which is the robot's clock.
+**Units:** meters, radians and microseconds. Poses are the robot's, in WPILib 2027's field
+coordinates: from the center of the field, with +X toward the blue alliance. All times are
+NetworkTables server time, which is the robot's clock.
 
 Nothing is sent until Lodestone is connected and knows the robot's clock.
 
@@ -30,7 +34,7 @@ deviations, so use `measurement` for a pose estimator.
 
 | Index | Field | Meaning |
 |---|---|---|
-| 0 | version | `1` |
+| 0 | version | `2` |
 | 1 | seq | Goes up by 1 each time; starts over when Lodestone restarts |
 | 2 | captureTimeUs | Middle of the exposure, µs |
 | 3 | x | m |
@@ -58,7 +62,7 @@ About 10 times a second, whether or not there are tags.
 
 | Index | Field | Meaning |
 |---|---|---|
-| 0 | version | `1` |
+| 0 | version | `2` |
 | 1 | state | 0 idle, 1 tracking, 2 coasting, 3 reacquire, 4 sweep |
 | 2 | fps | Camera frames in the last second |
 | 3 | stripY | Top row of the strip, 0 to 500 |
@@ -73,7 +77,7 @@ knows where to look when it has lost every tag, instead of searching the whole i
 
 | Index | Field | Meaning |
 |---|---|---|
-| 0 | version | `1` |
+| 0 | version | `2` |
 | 1 | timeUs | When the pose was right, µs |
 | 2 | x | m |
 | 3 | y | m |
@@ -88,7 +92,7 @@ can change the port, or turn this off with 0, in the settings.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `LDST` |
-| 4 | 1 | Protocol version, `1` |
+| 4 | 1 | Protocol version, `2` |
 | 5 | 1 | Length of the camera's name, n |
 | 6 | n | The camera's name, ASCII |
 | 6 + n | 88 | The 11 values of `measurement`, as little-endian 64-bit floats |
