@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::PI;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -104,6 +104,9 @@ pub struct MatchTime {
 /// What doesn't change while looking through it.
 #[derive(Debug, Serialize)]
 pub struct Overview {
+    /// Its name, which is when it started, and the name the camera had.
+    pub id: Option<String>,
+    pub camera: Option<String>,
     pub seconds: f64,
     /// On the camera's clock, in s since 1970.
     pub started: Option<f64>,
@@ -394,13 +397,13 @@ impl Sets {
 
 impl Playback {
     /// Reads the `.tar` of a recording. Files that a viewer doesn't need may be missing.
-    pub fn read(from: impl Read) -> Result<Self> {
-        let damaged = |e| format!("Can't read this recording: {e}");
+    pub fn read(from: impl Read + Seek) -> Result<Self> {
+        let damaged = |e| format!("This isn't a recording, or part of it is missing ({e}).");
         let mut archive = tar::Archive::new(from);
         let (mut meta, mut events) = (Value::Null, Vec::new());
         let mut parts = Vec::new();
         let (mut robot, mut system) = (Vec::new(), Vec::new());
-        for entry in archive.entries().map_err(damaged)? {
+        for entry in archive.entries_with_seek().map_err(damaged)? {
             let mut entry = entry.map_err(damaged)?;
             let path = entry.path().map_err(damaged)?.into_owned();
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -519,10 +522,13 @@ impl Playback {
             (Some((layout, _)), _) => tags_of(layout),
             _ => Vec::new(),
         };
+        let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(Into::into);
         Overview {
+            id: text(&self.meta["id"]),
+            camera: text(&self.meta["settings"]["device_name"]),
             seconds: self.seconds(),
             started: self.meta["started_wall"].as_f64(),
-            version: self.meta["version"].as_str().map(Into::into),
+            version: text(&self.meta["version"]),
             bench,
             has_robot: !self.robot.is_empty(),
             period_ms: self.meta["frame_period_s"].as_f64().map(|s| s * 1e3),

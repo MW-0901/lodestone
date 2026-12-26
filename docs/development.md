@@ -124,6 +124,8 @@ Lodestar's **Recordings** page lists what a camera has. **Open** plays one back:
 field, a timeline to scrub and zoom, pictures from the camera, and numbers for the part that shows.
 It leaves out the corners of each tag, so it's quicker than **Download**, which gets everything.
 
+**Open a recording** plays back a downloaded `.tar`, with no camera connected.
+
 Lodestone saves each run in `~/lodestone-data/sessions/` on the camera. The `README.md` it writes
 there explains every column.
 

@@ -9,6 +9,7 @@ const NAV = [
     ["usb", "Flash a Luma", "M9 1L3 9H7.5L7 15L13 7H8.5Z", 1],
     ["config", "Config", "M4 2V10M4 14A2 2 0 1 0 4 10A2 2 0 1 0 4 14M12 6A2 2 0 1 0 12 2A2 2 0 1 0 12 6M12 6C12 9 8 9 4 10", 1],
     ["match", "Ready for a match?", "M2 8.5L6 12.5L14 4", 1],
+    ["file", "Open a recording", "M2 4V13H14V5.5H8L6.5 4ZM6.5 7.5V11L10 9.25Z", 1],
     ["results", "Bench results", "M2 3H14V13H2ZM2 6.5H14M6 3V13", 1],
     ["about", "About", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M8 7.5V11.5M8 4.8V4.9", 1]]],
   ["Bench tests", [
@@ -31,6 +32,7 @@ const HELP = {
   usb: "Writes Lodestone onto a Luma over USB-C.",
   config: "Keeps the settings of all your cameras the same as a git repository, such as your robot code.",
   match: "What to look at before the robot goes on the field.",
+  file: "Plays back a downloaded recording, with no camera connected.",
   results: "Every test you've run on every device, newest first.",
   about: "Lodestar and Lodestone are free software.",
   health: "Checks the board, camera driver, camera, processor and temperature.",
@@ -117,6 +119,7 @@ function go(page) {
   draw();
   document.getElementById("main").scrollTop = 0;
   if (page === "devices") { refresh(); look(); }
+  else if (page === "file") readKept();
   else if (S.who && ["page", "capture", "nt", "software", "guide"].includes(page) && !S.busy) check(S.who).then(draw);
 }
 
@@ -139,7 +142,7 @@ const BENCH_ENDED = { match: "Bench mode ended because the robot is connected to
 const start = (name, bench = false) => task(`${name}/start`, async (page) => {
   try {
     const s = S.status[name];
-    if (!s.current) {
+    if (s.installs) {
       S.message[page] = ["soft", s.package ? `Updating ${nameFor(name)} to this Lodestar's version…` : `Installing what ${nameFor(name)} needs. The first time takes a few minutes, and the device has to be online.`];
       draw();
       await invoke("install", { name });
@@ -178,12 +181,13 @@ function drawNav() {
 
 function draw() {
   drawNav();
+  drawUpdate();
   const main = document.getElementById("main");
   // Redrawing must not steal the field someone is typing in.
   const focus = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
   const built = ITEMS.find((i) => i[0] === S.page)[3];
-  const needsDevice = !["devices", "add", "results", "usb", "config", "match", "about", "guide"].includes(S.page);
+  const needsDevice = !["devices", "add", "results", "usb", "config", "match", "about", "guide", "file"].includes(S.page);
   let body;
   if (!built) body = p("note", "Not built yet.");
   else if (needsDevice && !S.who) body = el("div", { class: "row" }, p("soft", "Add a device first."), button("Add over the network", () => go("add"), { class: "go" }));
@@ -304,6 +308,7 @@ const PAGES = {
     const [version, licenses] = S.about;
     return [
       p("soft", `Lodestar ${version}, from github.com/MW-0901/lodestone`),
+      el("div", { class: "row" }, button(N.looking ? "Looking…" : "Check for updates", () => findUpdate(true), { disabled: N.looking || !!S.busy }), N.said ? p(...N.said) : null),
       p("soft", "They come under the GNU General Public License, version 3, with no warranty."),
       p("soft", "Lodestone finds tags with NAPA, by Zachary Wilson: github.com/zwatx/NAPA"),
       el("h2", {}, "Licenses of everything in Lodestar"),
@@ -401,15 +406,16 @@ const PAGES = {
     const s = S.status[S.who];
     if (!s) check(S.who).then(draw);
     const installing = S.busy === "install";
+    const newer = s?.newer;
     const name = S.who;
     return [
       p("", !s ? "Checking…" : s.error || (s.version ? `Lodestone ${s.version} is installed.` : "Lodestone isn't on this device yet.")),
-      el("div", { class: "row" }, button(installing ? "Installing…" : s?.version ? "Replace with this Lodestar's version" : "Install Lodestone", () => task("install", async (page) => {
+      newer ? p("soft help", "That's newer than what this Lodestar comes with, so it stays. Update Lodestar to match.") : el("div", { class: "row" }, button(installing ? "Installing…" : s?.version ? s.installs ? "Update to this Lodestar's version" : "Install it again" : "Install Lodestone", () => task("install", async (page) => {
         const v = await invoke("install", { name });
         await check(name);
         S.message[page] = ["good", `Installed Lodestone ${v}.`];
       }), { class: "go", disabled: !!S.busy })),
-      p("dim small", "Your settings stay as they are. If Lodestone is running, it restarts."),
+      newer ? null : p("dim small", "Your settings stay as they are. If Lodestone is running, it restarts."),
       el("div", { class: "list" }, el("div", { class: "row" },
         el("div", { class: "cell wide" }, el("h2", {}, "Remove from Lodestar"), p("soft", "Forgets this device here. Nothing on the device changes.")),
         S.confirm === name
@@ -479,6 +485,42 @@ function testPage() {
         p("dim small", `${when(run.when)}, Lodestone ${run.version}`)]));
 }
 
-window.addEventListener("load", () => load().then(() => { draw(); refresh(); look(); startConfig(); }, (e) => { S.message.devices = ["bad", String(e)]; draw(); }));
+// ---- newer versions of Lodestar itself
+const N = { version: null, looking: false, said: null, done: 0, total: 0 };
+async function findUpdate(asked = false) {
+  if (N.looking) return;
+  N.looking = true;
+  if (asked) { N.said = null; draw(); }
+  try {
+    N.version = await invoke("check_update");
+    if (asked) N.said = N.version ? ["good", `Lodestar ${N.version} is out.`] : ["soft", "This is the newest one."];
+  } catch (e) {
+    // Without internet, that's nothing to bother anyone with
+    if (asked) N.said = ["bad", String(e)];
+  }
+  N.looking = false;
+  drawUpdate();
+  if (asked) draw();
+}
+function drawUpdate() {
+  const going = S.busy === "update";
+  document.getElementById("update").replaceChildren(...!N.version ? [] : [
+    el("span", { class: "soft", role: "status" }, !going ? `Lodestar ${N.version} is out` : N.total ? `Downloading, ${Math.floor(100 * N.done / N.total)}%` : "Updating…"),
+    button("Update and reopen", updateLodestar, { class: "go", disabled: !!S.busy })]);
+}
+const updateLodestar = () => task("update", async () => {
+  const watch = setInterval(async () => {
+    [N.done, N.total] = await invoke("update_progress");
+    drawUpdate();
+  }, 300);
+  try {
+    await invoke("update_lodestar", { version: N.version });
+  } finally {
+    clearInterval(watch);
+  }
+});
+setInterval(() => findUpdate(), 6 * 3600 * 1000);
+
+window.addEventListener("load", () => load().then(() => { draw(); refresh(); look(); startConfig(); findUpdate(); }, (e) => { S.message.devices = ["bad", String(e)]; draw(); }));
 setInterval(() => { if (["devices", "page"].includes(S.page) && !document.hidden) refresh(); }, 15000);
 document.addEventListener("visibilitychange", look);

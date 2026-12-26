@@ -23,7 +23,7 @@ impl Files {
     }
 
     fn open(self) -> Result<Playback> {
-        Playback::read(&self.0.into_inner().unwrap()[..])
+        Playback::read(std::io::Cursor::new(self.0.into_inner().unwrap()))
     }
 }
 
@@ -163,7 +163,7 @@ fn brings_old_poses_to_the_center() {
 #[test]
 fn copes_with_missing_and_broken_files() {
     assert!(files(META).open().is_err());
-    assert!(Playback::read(&b"not a tar file"[..]).is_err());
+    assert!(Playback::read(std::io::Cursor::new(b"not a tar file")).is_err());
     let mut run = files(r#"{"layout": "ours.fmap", "field_origin": "center"}"#);
     let full = format!("{FRAMES}\n1,,,,,,,,,,,,,,,\n1.01,,,,9,x y,,,,,,,,,nan,\n1.0");
     run.add_table("frames.csv.gz", &full);

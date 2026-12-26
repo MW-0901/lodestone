@@ -19,7 +19,7 @@ const BLOCK: usize = 4 << 20;
 /// How much may be waiting in memory, so that the progress is what's really on the drive.
 const SYNC_EVERY: u64 = 64 << 20;
 const SECTOR: u64 = 512;
-const STOPPED: &str = "Stopped.";
+pub(crate) const STOPPED: &str = "Stopped.";
 
 #[cfg_attr(target_os = "linux", path = "flash/linux.rs")]
 #[cfg_attr(target_os = "macos", path = "flash/macos.rs")]
@@ -33,7 +33,7 @@ pub use system::help;
 pub use system::open;
 
 /// A program that doesn't open a black window on Windows.
-fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+pub(crate) fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[cfg_attr(not(windows), expect(unused_mut))]
     let mut c = Command::new(program);
     #[cfg(windows)]
@@ -172,7 +172,7 @@ fn hash_file(path: &Path, progress: &Progress) -> Result<String> {
     }
 }
 
-fn curl(args: &[&str]) -> Command {
+pub(crate) fn curl(args: &[&str]) -> Command {
     let mut c = quiet("curl");
     c.args(["-fsSL", "--proto", "=https", "--connect-timeout", "15"]);
     c.args(args).stdin(Stdio::null());
@@ -182,36 +182,40 @@ fn curl(args: &[&str]) -> Command {
 fn curl_failed(version: &str, code: Option<i32>, stderr: &[u8]) -> String {
     let said = String::from_utf8_lossy(stderr);
     match code {
-        Some(22) if said.contains("404") => format!(
-            "Lodestone {version} has no image to download on GitHub. Use an image file instead."
-        ),
-        _ => format!("Can't download the image: {}", said.trim()),
+        Some(22) if said.contains("404") => {
+            format!("Version {version} isn't on GitHub for downloading.")
+        }
+        _ => format!("Can't download version {version}: {}", said.trim()),
     }
 }
 
 fn fetch_text(version: &str, args: &[&str]) -> Result<String> {
     let out = curl(args).output();
-    let out = out.map_err(|e| format!("Can't run curl, which downloads the image: {e}"))?;
+    let out = out.map_err(|e| format!("Can't run curl, which downloads it: {e}"))?;
     if !out.status.success() {
         return Err(curl_failed(version, out.status.code(), &out.stderr));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into())
 }
 
-/// This version's image, downloaded into `dir` unless it's already there.
-fn download(dir: &Path, version: &str, progress: &Progress) -> Result<PathBuf> {
-    let name = format!("lodestone-{version}-luma.img.xz");
-    let path = dir.join(&name);
+/// A file of a release, downloaded into `dir` unless it's already there.
+pub(crate) fn download(
+    dir: &Path,
+    version: &str,
+    name: &str,
+    progress: &Progress,
+) -> Result<PathBuf> {
+    let path = dir.join(name);
     let sum = dir.join(format!("{name}.sha256"));
     progress.set(Step::Preparing, 0, 0);
     if path.exists() && hash_file(&path, progress)? == text(&sum) {
         return Ok(path);
     }
-    let save = |e| format!("Can't save the image in {}: {e}", dir.display());
+    let save = |e| format!("Can't save the download in {}: {e}", dir.display());
     fs::create_dir_all(dir).map_err(save)?;
     for old in names(dir) {
         // Only what an earlier download left
-        if old.starts_with("lodestone-") {
+        if old.starts_with("lodestone-") || old.starts_with("lodestar-") {
             fs::remove_file(dir.join(old)).map_err(save)?;
         }
     }
@@ -531,7 +535,15 @@ pub fn flash(
         }
         let path = match file {
             Some(f) => f.to_path_buf(),
-            None => download(images, env!("CARGO_PKG_VERSION"), progress)?,
+            None => {
+                let version = env!("CARGO_PKG_VERSION");
+                let name = format!("lodestone-{version}-luma.img.xz");
+                let image = download(images, version, &name, progress);
+                image.map_err(|e| match e.as_str() {
+                    STOPPED => e,
+                    _ => format!("{e} You can use an image file instead."),
+                })?
+            }
         };
         let mut image = Image::open(&path)?;
         let connected;

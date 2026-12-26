@@ -7,10 +7,10 @@ use crate::store::Store;
 use serde::Serialize;
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io::{BufReader, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 const LIMIT: Duration = Duration::from_secs(20);
 /// How much of the end of each log to get.
@@ -243,8 +243,7 @@ pub async fn open(
     let command =
         format!("{DATA} tar -C \"$d/sessions\" --exclude='dets*' --exclude=snapshots -cf - {id}");
     fetch(store, device, &command, &path, progress).await?;
-    let file = File::open(&path).map_err(|e| format!("Can't read {}: {e}", path.display()));
-    let read = file.and_then(|f| Playback::read(BufReader::new(f)));
+    let read = open_file(&path);
     let _ = fs::remove_file(&path);
     let read = read?;
     let layout = match read.missing_layout() {
@@ -259,6 +258,64 @@ pub async fn open(
         _ => None,
     };
     Ok((read, layout))
+}
+
+fn read_file(path: &Path) -> Result<BufReader<File>> {
+    let file = File::open(path).map_err(|e| format!("Can't read {}: {e}", path.display()));
+    file.map(BufReader::new)
+}
+
+/// A recording that was downloaded.
+pub fn open_file(path: &Path) -> Result<Playback> {
+    Playback::read(read_file(path)?)
+}
+
+/// One of the pictures in a recording that was downloaded.
+pub fn picture_in(path: &Path, file: &str) -> Result<Vec<u8>> {
+    let failed = |e| format!("Can't read the picture: {e}");
+    let mut archive = tar::Archive::new(read_file(path)?);
+    for entry in archive.entries_with_seek().map_err(failed)? {
+        let mut entry = entry.map_err(failed)?;
+        let found = entry.path().is_ok_and(|p| p.ends_with(file));
+        if found && !file.is_empty() {
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).map_err(failed)?;
+            return Ok(data);
+        }
+    }
+    Err("This picture isn't in the file.".into())
+}
+
+/// A recording's file on this computer.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Kept {
+    pub path: PathBuf,
+    pub name: String,
+    pub bytes: u64,
+    /// When it was saved, in ms since 1970.
+    pub saved: u64,
+}
+
+/// The recordings in a folder, last saved first. They're known by the names that Lodestar and the
+/// camera's own page give them.
+pub fn kept(folder: &Path) -> Result<Vec<Kept>> {
+    let files = fs::read_dir(folder);
+    let files = files.map_err(|e| format!("Can't look in {}: {e}", folder.display()))?;
+    let one = |file: fs::DirEntry| {
+        let name = file.file_name().into_string().ok()?;
+        let about = fs::metadata(file.path()).ok()?;
+        let ours = name.starts_with("lodestone-") && name.ends_with(".tar") && about.is_file();
+        let saved = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        ours.then(|| Kept {
+            path: file.path(),
+            name,
+            bytes: about.len(),
+            saved: saved.as_millis() as u64,
+        })
+    };
+    let mut all: Vec<_> = files.flatten().filter_map(one).collect();
+    all.sort_by_key(|k| std::cmp::Reverse(k.saved));
+    Ok(all)
 }
 
 /// One of a recording's pictures, as a PNG file. `file` is its place in the recording's folder.
@@ -303,6 +360,40 @@ mod tests {
         assert_eq!((all[1].bytes, all[1].frames), (272 * 1024, Some(1590)));
         assert_eq!(all[1].matches, ["Q12"]);
         assert!(!all[1].cut_short && all[2].cut_short && all[2].frames.is_none());
+    }
+
+    #[test]
+    fn finds_downloads_and_their_pictures() {
+        let folder = std::env::temp_dir().join(format!("lodestar-kept-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let name = "lodestone-front-20270102-030405.tar";
+        let path = folder.join(name);
+        let mut tar = tar::Builder::new(File::create(&path).unwrap());
+        for (file, data) in [("12_periodic.png", "one"), ("2_periodic.png", "two")] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(3);
+            header.set_cksum();
+            let place = format!("20270102-030405/snapshots/{file}");
+            tar.append_data(&mut header, place, data.as_bytes())
+                .unwrap();
+        }
+        tar.finish().unwrap();
+        for other in [
+            "lodestone-front-logs.txt",
+            "photos.tar",
+            "lodestone-x.tar.part",
+        ] {
+            fs::write(folder.join(other), "").unwrap();
+        }
+        let found = kept(&folder);
+        let picture = picture_in(&path, "snapshots/2_periodic.png");
+        let missing = picture_in(&path, "snapshots/3_periodic.png");
+        let empty = open_file(&path);
+        fs::remove_dir_all(&folder).unwrap();
+        let names: Vec<_> = found.unwrap().into_iter().map(|k| k.name).collect();
+        assert_eq!(names, [name]);
+        assert_eq!(picture.unwrap(), b"two");
+        assert!(missing.is_err() && empty.is_err());
     }
 
     #[test]
