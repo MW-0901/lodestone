@@ -30,10 +30,17 @@ part() { # TITLE FILE...
         echo
     done
 }
-crates() { # PROGRAM TARGET
-    "$about" generate --locked --fail -c tools/licenses/about.toml -m "crates/$1/Cargo.toml" \
-        --target "$2" -o "$work/$1-crates.txt" tools/licenses/about.hbs
-    tr -d '\r' < "$work/$1-crates.txt"
+crates() { # PROGRAM TARGET...
+    program=$1
+    shift
+    for target in "$@"; do
+        set -- "$@" --target "$target"
+        shift
+    done
+    "$about" generate --locked --fail -c tools/licenses/about.toml \
+        -m "crates/$program/Cargo.toml" "$@" \
+        -o "$work/$program-crates.txt" tools/licenses/about.hbs
+    tr -d '\r' < "$work/$program-crates.txt"
 }
 
 napa=crates/napa/licenses
@@ -79,8 +86,8 @@ warranty. The license is in this file.
 Lodestar installs Lodestone on cameras. Lodestone finds tags with NAPA, by Zachary Wilson:
 https://github.com/zwatx/NAPA
 
-Everything that's built into Lodestar is listed below, with its license. Lodestone has a list of its
-own, on the camera's System page.
+Everything that's built into Lodestar for Linux, Windows or macOS is listed below, with its license.
+Lodestone has a list of its own, on the camera's System page.
 
 TEXT
     part "GNU General Public License, version 3" LICENSE
@@ -88,7 +95,7 @@ TEXT
     part "Inter, a font" $fonts/inter.LICENSE
     part "Space Grotesk, a font" $fonts/space-grotesk.LICENSE
     part "Language runtimes" tools/licenses/runtime.txt
-    crates lodestar x86_64-unknown-linux-gnu
+    crates lodestar x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin
 } > "$work/lodestar.txt"
 
 for program in lodestone lodestar; do

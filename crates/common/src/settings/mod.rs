@@ -10,7 +10,6 @@ mod schema;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -178,7 +177,9 @@ impl SettingsStore {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
-        File::open(dir)?.sync_all() // makes the rename itself durable
+        #[cfg(unix)]
+        File::open(dir)?.sync_all()?; // makes the rename itself durable
+        Ok(())
     }
 
     /// Check `v` and store it in `settings`, which is unchanged on error.
@@ -374,12 +375,11 @@ fn create_temp(dir: &Path) -> io::Result<(PathBuf, File)> {
     loop {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = dir.join(format!(".settings.{}-{n}", std::process::id()));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {} // left by a crash
             Err(e) => return Err(e),

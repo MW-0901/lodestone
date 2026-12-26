@@ -28,7 +28,7 @@ pub struct Device {
     pub user: String,
     /// Fingerprint seen when the device was added.
     pub host_key: String,
-    /// A key the user picked, instead of Lodestar's own.
+    /// A key the user picked, if this was added before Lodestar always left its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_path: Option<PathBuf>,
 }
@@ -44,6 +44,7 @@ pub struct NewDevice {
     pub user: String,
     #[serde(default)]
     pub password: String,
+    /// To sign in with instead of a password.
     #[serde(default)]
     pub key_path: Option<PathBuf>,
 }
@@ -74,7 +75,8 @@ pub struct Status {
 impl Device {
     pub fn key(&self, store: &Store) -> Result<PrivateKey> {
         match &self.key_path {
-            Some(p) => load_key(p),
+            Some(p) => load_key(p)
+                .map_err(|e| format!("{e} Put it back, or remove this device and add it again.")),
             None => store.key(),
         }
     }
@@ -152,8 +154,8 @@ fn parse_status(out: &str) -> Status {
     }
 }
 
-/// Signs in, leaves Lodestar's key behind so the password isn't needed again, and remembers
-/// the device. Installs nothing: Lodestone may already be there.
+/// Signs in, leaves Lodestar's key behind so the password or key file isn't needed again, and
+/// remembers the device. Installs nothing: Lodestone may already be there.
 pub async fn add(store: &Store, new: NewDevice) -> Result<Device> {
     let (host, user) = (new.host.trim(), new.user.trim());
     let name = Some(new.name.trim()).filter(|n| !n.is_empty());
@@ -173,32 +175,31 @@ pub async fn add(store: &Store, new: NewDevice) -> Result<Device> {
         port: new.port,
         user: user.into(),
         host_key: String::new(),
-        key_path: new.key_path,
+        key_path: None,
     };
-    let key = device.key(store)?;
+    let key = store.key()?;
+    let picked = new.key_path.as_deref().map(load_key).transpose()?;
     let login = if new.password.is_empty() {
-        Login::Key(&key)
+        Login::Key(picked.as_ref().unwrap_or(&key))
     } else {
         Login::Password(&new.password)
     };
     let ssh = Session::connect(host, device.port, user, login, None).await?;
     device.host_key = ssh.host_key.clone();
     let result = async {
-        if !new.password.is_empty() {
-            let line = key.public_key().to_openssh().map_err(|e| e.to_string())?;
+        let line = key.public_key().to_openssh().map_err(|e| e.to_string())?;
             let add = "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && IFS= read -r k \
                        && { grep -qxF \"$k\" ~/.ssh/authorized_keys || \
                        { [ -z \"$(tail -c1 ~/.ssh/authorized_keys)\" ] || echo >> ~/.ssh/authorized_keys; \
                        echo \"$k\" >> ~/.ssh/authorized_keys; }; }";
             let out = ssh.run(add, format!("{line}\n").as_bytes(), SHORT).await?;
             out.ok("Saving Lodestar's key on the device")?;
-        }
         check_processor(&ssh).await
     }
     .await;
     ssh.close().await;
     result?;
-    // Prove the key works before the password is forgotten.
+    // Prove the key works before the password or key file is forgotten.
     device.connect(store).await?.close().await;
     store.add_device(device.clone())?;
     Ok(device)

@@ -1,0 +1,2 @@
+# The same line endings everywhere, or Windows breaks the shell scripts
+* text=auto eol=lf

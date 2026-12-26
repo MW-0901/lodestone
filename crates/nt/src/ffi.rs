@@ -7,6 +7,7 @@
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::marker::PhantomData;
 use std::net::{IpAddr, UdpSocket};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::{io, ptr, slice, str};
 
@@ -474,6 +475,7 @@ pub fn now() -> i64 {
 }
 
 /// CLOCK_MONOTONIC in seconds, the clock of the camera's frame timestamps.
+#[cfg(unix)]
 pub fn mono() -> f64 {
     let mut t = libc::timespec {
         tv_sec: 0,
@@ -484,7 +486,24 @@ pub fn mono() -> f64 {
     t.tv_sec as f64 + t.tv_nsec as f64 * 1e-9
 }
 
+/// Seconds since the first call. Only Lodestar runs here, and it has no camera to agree with.
+#[cfg(not(unix))]
+pub fn mono() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+}
+
+/// Windows ignores this byte unless an administrator allows it, and only cameras send poses.
+#[cfg(not(unix))]
+pub fn set_tos(_: &UdpSocket, _: u8) -> io::Result<()> {
+    Ok(())
+}
+
 /// Sets the IPv4 type-of-service byte.
+#[cfg(unix)]
 pub fn set_tos(socket: &UdpSocket, tos: u8) -> io::Result<()> {
     let tos = c_int::from(tos);
     // SAFETY: the value points to a live int of the size given.
@@ -548,6 +567,7 @@ pub mod testing {
         }
     }
 
+    #[cfg(unix)]
     pub fn get_tos(socket: &UdpSocket) -> c_int {
         let (mut tos, mut len) = (0, size_of::<c_int>() as libc::socklen_t);
         // SAFETY: both pointers are live and `len` is the size of `tos`.

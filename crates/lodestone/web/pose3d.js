@@ -3,8 +3,8 @@
 // robot's own fused pose. Meant for cross-checking against the real robot.
 //
 // Libraries (vendored in web/vendor, no internet needed): three.js and
-// yomotsu/camera-controls. World axes are WPILib field axes: +X down the field
-// from the blue wall, +Y left, +Z up, meters.
+// yomotsu/camera-controls. World axes are WPILib 2027 field axes: from the
+// center of the field, +X toward the blue wall, +Z up, meters.
 //
 // Laptop controls (no mouse needed):
 //   two-finger scroll        orbit           pinch            zoom
@@ -131,24 +131,24 @@ function buildField(f) {
   const L = f.length, W = f.width;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L, W),
     new THREE.MeshStandardMaterial({ color: C.floor, roughness: 1 }));
-  floor.position.set(L / 2, W / 2, 0);
   g.add(floor);
   // 1 m grid
   const pts = [];
-  for (let x = 0; x <= L + 1e-6; x += 1) pts.push(V(x, 0, 0.001), V(x, W, 0.001));
-  for (let y = 0; y <= W + 1e-6; y += 1) pts.push(V(0, y, 0.001), V(L, y, 0.001));
+  const ex = L / 2, ey = W / 2;
+  for (let x = -Math.floor(ex); x <= ex; x += 1) pts.push(V(x, -ey, 0.001), V(x, ey, 0.001));
+  for (let y = -Math.floor(ey); y <= ey; y += 1) pts.push(V(-ex, y, 0.001), V(ex, y, 0.001));
   g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),
     new THREE.LineBasicMaterial({ color: C.grid })));
-  const border = [V(0, 0, 0.002), V(L, 0, 0.002), V(L, W, 0.002), V(0, W, 0.002), V(0, 0, 0.002)];
+  const border = [V(-ex, -ey, 0.002), V(ex, -ey, 0.002), V(ex, ey, 0.002), V(-ex, ey, 0.002), V(-ex, -ey, 0.002)];
   g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(border),
     new THREE.LineBasicMaterial({ color: C.border })));
   // Alliance walls (low, translucent, so they don't block the view)
-  for (const [x, col, name] of [[-0.05, C.blue, "BLUE"], [L + 0.05, C.red, "RED"]]) {
+  for (const [x, col, name] of [[ex + 0.05, C.blue, "BLUE"], [-ex - 0.05, C.red, "RED"]]) {
     const w = box(0.1, W, 0.5, col, { transparent: true, opacity: 0.35 });
-    w.position.set(x, W / 2, 0.25);
+    w.position.set(x, 0, 0.25);
     g.add(w);
     const l = label(`${name} ALLIANCE WALL`, col === C.blue ? "#6f97e6" : "#e0756c", 14);
-    l.position.set(x, W / 2, 0.85);
+    l.position.set(x, 0, 0.85);
     g.add(l);
   }
   // Origin axes
@@ -402,7 +402,7 @@ function botPose() {
   if (p) return p;
   const r = lastStatus && lastStatus.robot;
   if (r) return r;
-  return field ? { x: field.length / 2, y: field.width / 2, theta: 0 } : { x: 8, y: 4, theta: 0 };
+  return { x: 0, y: 0, theta: 0 };
 }
 
 function cameraWorld() {
@@ -434,8 +434,8 @@ function view(n) {
   if (!field) return;
   const p = botPose();
   setMode(n === 3 ? "chase" : n === 4 ? "camera" : mode === "follow" ? "follow" : "free");
-  if (n === 1) controls.setLookAt(field.length / 2, -6.5, 9, field.length / 2, field.width / 2, 0, true);
-  else if (n === 2) controls.setLookAt(field.length / 2, field.width / 2 - 0.01, 16, field.length / 2, field.width / 2, 0, true);
+  if (n === 1) controls.setLookAt(0, field.width / 2 + 6.5, 9, 0, 0, 0, true);
+  else if (n === 2) controls.setLookAt(0, 0.01, 16, 0, 0, 0, true);
   else if (n === 3) chaseLook(p, true);
   else if (n === 4) {
     const { pos, fwd } = cameraWorld();
@@ -628,7 +628,7 @@ async function loadScene() {
   world.add(lodeBot, fusedBot, zeroBot);
   scene.add(world);
   if (first) {
-    controls.setLookAt(f.length / 2, -6.5, 9, f.length / 2, f.width / 2, 0, false);
+    controls.setLookAt(0, f.width / 2 + 6.5, 9, 0, 0, 0, false);
   }
 }
 

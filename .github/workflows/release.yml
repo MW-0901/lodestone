@@ -50,7 +50,7 @@ jobs:
           name: image
           path: package
       - name: Checksums
-        run: cd package && sha256sum -- *.tar.gz *.img.xz > SHA256SUMS
+        run: cd package && sha256sum -- *.tar.gz *.zip *.img.xz > SHA256SUMS
       - name: Draft
         env:
           GH_TOKEN: ${{ github.token }}

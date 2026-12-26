@@ -149,7 +149,7 @@ fn publishes_every_measurement() {
     for (i, (capture, m)) in want.iter().enumerate() {
         let v = &got[i];
         assert_eq!(v.len(), 11);
-        assert_eq!(v[..2], [1.0, i as f64]);
+        assert_eq!(v[..2], [2.0, i as f64]);
         // the clock offset may have been measured again in between
         assert!((v[2] - capture).abs() < 100.0);
         assert_eq!(
@@ -160,7 +160,7 @@ fn publishes_every_measurement() {
         let (stamp, pose) = &poses[i];
         assert_eq!(*pose, wire::pose2d(m), "pose {i}");
         assert!((*stamp as f64 - v[2]).abs() < 2000.0, "stamp {i}");
-        assert_eq!(packets[i][..9], *b"LDST\x01\x03cam");
+        assert_eq!(packets[i][..9], *b"LDST\x02\x03cam");
         assert_eq!(packets[i][9..], bits(v), "packet {i}");
     }
     let (sent, errors, addr) = link.udp_stats();
@@ -207,7 +207,7 @@ fn server_may_start_later() {
     });
     // unsent poses don't use up sequence numbers, or they would look lost
     assert_eq!(got[0][1], 0.0);
-    assert_eq!(status, [[1.0, 1.0, 350.0, 100.0, 50.0]]);
+    assert_eq!(status, [[2.0, 1.0, 350.0, 100.0, 50.0]]);
 }
 
 /// A rebooted robot must not get the last pose from before.
@@ -305,10 +305,10 @@ fn receives_from_the_robot() {
     let (mut poses, mut new) = (vec![(9.0, 9.0, 9.0, 9.0)], vec![]);
     link.robot_poses(&mut poses);
     assert_eq!(poses, vec![]);
-    ffi::set_double_array(publisher, 0, &[2.0, 0.0, 0.0, 0.0, 0.0]); // unknown version
-    ffi::set_double_array(publisher, 0, &[1.0, 5e6, 0.0]); // too short
+    ffi::set_double_array(publisher, 0, &[1.0, 0.0, 0.0, 0.0, 0.0]); // the old field coordinates
+    ffi::set_double_array(publisher, 0, &[2.0, 5e6, 0.0]); // too short
     for i in 0..10 {
-        ffi::set_double_array(publisher, 0, &[1.0, 2e6, f64::from(i), 4.0, 0.5]);
+        ffi::set_double_array(publisher, 0, &[2.0, 2e6, f64::from(i), 4.0, 0.5]);
     }
     robot.inst.flush();
     wait("robot poses", || {

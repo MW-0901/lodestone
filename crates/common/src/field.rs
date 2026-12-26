@@ -1,4 +1,7 @@
-//! Field tag layouts and camera projection helpers (WPILib field coordinates).
+//! Field tag layouts and camera projection helpers.
+//!
+//! Everything is in WPILib 2027's field coordinates: the origin is the center of the field, and +X
+//! points toward the blue alliance wall. Older files are converted as they're read.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -9,7 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::config::{Config, FIELD_LENGTH_M, FIELD_WIDTH_M, SENSOR_H, SENSOR_W};
-use crate::geometry::{rigid_inverse, rot_x, rot_z, rotation, transform, translation};
+use crate::geometry::{rigid_inverse, rot_y, rot_z, rotation, transform, translation};
 use crate::pycompat::{parse_float, to_float, to_int, to_str};
 use crate::settings::expand_user;
 
@@ -68,9 +71,7 @@ impl Layout {
     /// Every tag of the 36h11 family, all in the middle of the field and facing along it:
     /// for measuring from any one tag, wherever it really is.
     pub fn any_tag() -> Self {
-        let mut field_to_tag = Matrix4::identity();
-        field_to_tag[(0, 3)] = FIELD_LENGTH_M / 2.0;
-        field_to_tag[(1, 3)] = FIELD_WIDTH_M / 2.0;
+        let field_to_tag = Matrix4::identity();
         let tags = (0..587).map(|id| Tag { id, field_to_tag }).collect();
         Self { tags }
     }
@@ -99,11 +100,30 @@ impl Layout {
         }
     }
 
+    /// From the coordinates before 2027: the origin in the blue alliance's right corner, and +X
+    /// toward the red alliance.
+    fn blue_corner_to_center(&mut self, length: f64, width: f64) {
+        for t in &mut self.tags {
+            t.field_to_tag[(0, 3)] -= length / 2.0;
+            t.field_to_tag[(1, 3)] -= width / 2.0;
+        }
+        self.turn_around();
+    }
+
+    /// Half a turn about the field's center.
+    fn turn_around(&mut self) {
+        for t in &mut self.tags {
+            for row in 0..2 {
+                t.field_to_tag.row_mut(row).neg_mut();
+            }
+        }
+    }
+
     fn check_in_field(&self, length: f64, width: f64, what: &str) -> Result<(), LayoutError> {
         for t in &self.tags {
             let p = t.position();
-            let inside = (-1.0..=length + 1.0).contains(&p.x)
-                && (-1.0..=width + 1.0).contains(&p.y)
+            let inside = p.x.abs() <= length / 2.0 + 1.0
+                && p.y.abs() <= width / 2.0 + 1.0
                 && (-0.5..=4.0).contains(&p.z);
             if !inside {
                 return Err(invalid(format!(
@@ -293,6 +313,9 @@ fn info(format: &'static str, origin: &'static str, field_m: Option<[f64; 2]>) -
 fn parse_wpilib_csv(name: &str, text: &str) -> Result<(Layout, LayoutInfo), LayoutError> {
     let mut rows = csv_rows(text).into_iter().enumerate();
     let header = rows.next().map(|(_, r)| r).unwrap_or_default();
+    // WPILib fixed this column's name when it moved the origin. It was always the pitch.
+    let new = header.iter().any(|h| h == "Y-Rotation");
+    let pitch = if new { "Y-Rotation" } else { "X-Rotation" };
     let mut layout = Layout::default();
     for (i, row) in rows {
         let cell = |column: &str| {
@@ -304,14 +327,20 @@ fn parse_wpilib_csv(name: &str, text: &str) -> Result<(Layout, LayoutInfo), Layo
         let num = |c: &str| cell(c).and_then(|v| parse_float(v).ok_or_else(|| bad(c, v)));
         let id = cell("ID")?;
         let id = tag_id(&Value::from(id.as_str())).ok_or_else(|| bad("ID", id))?;
-        let r = rot_z(num("Z-Rotation")?.to_radians()) * rot_x(num("X-Rotation")?.to_radians());
+        let r = rot_z(num("Z-Rotation")?.to_radians()) * rot_y(num(pitch)?.to_radians());
         let position = Vector3::new(num("X")? * INCH, num("Y")? * INCH, num("Z")? * INCH);
         layout.insert(Tag {
             id,
             field_to_tag: transform(&r, &position),
         });
     }
-    Ok((layout, info("wpilib csv", "blue corner", None)))
+    let origin = if new {
+        "field center"
+    } else {
+        layout.blue_corner_to_center(FIELD_LENGTH_M, FIELD_WIDTH_M);
+        "blue corner"
+    };
+    Ok((layout, info("wpilib csv", origin, None)))
 }
 
 /// Non-empty CSV rows, with optional double quotes around cells.
@@ -347,10 +376,9 @@ fn csv_rows(text: &str) -> Vec<Vec<String>> {
 /// Limelight .fmap: `{"fiducials": [{"id": 1, "family": "apriltag3_36h11_classic",
 /// "size": 165.1 (mm), "transform": [16 numbers, row-major 4x4, meters]}, ...]}`.
 ///
-/// Each transform is the tag's pose with +X out of its face (as WPILib), with the
-/// origin at the CENTER of the field; it's shifted here to WPILib's blue-corner origin
-/// by half the field size. If every tag already has x, y >= 0 the file is taken to be
-/// blue-origin and isn't shifted.
+/// Each transform is the tag's pose with +X out of its face (as WPILib), with the origin at the
+/// center of the field and +X toward the red alliance, so it's turned around here. If every tag
+/// has x, y >= 0, the file is taken to use the blue corner instead.
 fn parse_fmap(name: &str, text: &str) -> Result<(Layout, LayoutInfo), LayoutError> {
     let doc = parse_json(name, text)?;
     let fiducials = doc
@@ -399,14 +427,13 @@ fn parse_fmap(name: &str, text: &str) -> Result<(Layout, LayoutInfo), LayoutErro
         .map(Tag::position)
         .any(|p| p.x < -0.01 || p.y < -0.01);
     if centered {
-        for t in &mut layout.tags {
-            t.field_to_tag[(0, 3)] += FIELD_LENGTH_M / 2.0;
-            t.field_to_tag[(1, 3)] += FIELD_WIDTH_M / 2.0;
-        }
+        layout.turn_around();
+    } else {
+        layout.blue_corner_to_center(FIELD_LENGTH_M, FIELD_WIDTH_M);
     }
     layout.check_in_field(FIELD_LENGTH_M, FIELD_WIDTH_M, name)?;
     let origin = if centered {
-        "field center (shifted)"
+        "field center"
     } else {
         "blue corner"
     };
@@ -424,8 +451,14 @@ fn parse_fmap(name: &str, text: &str) -> Result<(Layout, LayoutInfo), LayoutErro
 
 fn parse_wpilib_json(name: &str, text: &str) -> Result<(Layout, LayoutInfo), LayoutError> {
     let doc = parse_json(name, text)?;
+    // WPILib 2027 renamed these when it moved the origin
+    let new = doc.get("field-tags").is_some();
+    let (tags, size) = match new {
+        true => ("field-tags", "field-dimensions"),
+        false => ("tags", "field"),
+    };
     let tags = doc
-        .get("tags")
+        .get(tags)
         .and_then(Value::as_array)
         .ok_or_else(|| invalid(format!("{name}: no 'tags' list; not a WPILib field layout")))?;
     let mut layout = Layout::default();
@@ -459,7 +492,7 @@ fn parse_wpilib_json(name: &str, text: &str) -> Result<(Layout, LayoutInfo), Lay
             field_to_tag: transform(&r, &position),
         });
     }
-    let dimension = |key: &str, default: f64| match doc.get("field").and_then(|f| f.get(key)) {
+    let dimension = |key: &str, default: f64| match doc.get(size).and_then(|f| f.get(key)) {
         None => Ok(default),
         Some(v) => to_float(v).ok_or_else(|| invalid(format!("{name}: bad field {key}"))),
     };
@@ -467,8 +500,14 @@ fn parse_wpilib_json(name: &str, text: &str) -> Result<(Layout, LayoutInfo), Lay
         dimension("length", FIELD_LENGTH_M)?,
         dimension("width", FIELD_WIDTH_M)?,
     ];
+    let origin = if new {
+        "field center"
+    } else {
+        layout.blue_corner_to_center(field[0], field[1]);
+        "blue corner"
+    };
     layout.check_in_field(field[0], field[1], name)?;
-    Ok((layout, info("wpilib json", "blue corner", Some(field))))
+    Ok((layout, info("wpilib json", origin, Some(field))))
 }
 
 fn parse_json(name: &str, text: &str) -> Result<Value, LayoutError> {

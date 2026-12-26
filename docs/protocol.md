@@ -1,8 +1,11 @@
-# Robot protocol, version 1
+# Robot protocol, version 2
 
 The robot runs the NetworkTables 4 server, as every FRC robot does, and Lodestone connects to it.
 All topics are under `/lodestone/<name>/`, where `<name>` is the camera's name, `lodestone` unless
 you change it.
+
+Version 2 is for WPILib 2027. Version 1, up to Lodestone 0.5.0-rc.5, measured from the blue
+alliance's corner with +X toward the red alliance, as WPILib did until 2026.
 
 | Topic | Direction | Type | |
 |---|---|---|---|
@@ -13,8 +16,9 @@ you change it.
 
 A [UDP copy](#udp-copy) of each measurement usually arrives sooner.
 
-**Units:** meters, radians and microseconds. Poses are the robot's, in WPILib's blue-origin field
-coordinates. All times are NetworkTables server time, which is the robot's clock.
+**Units:** meters, radians and microseconds. Poses are the robot's, in WPILib 2027's field
+coordinates: from the center of the field, with +X toward the blue alliance. All times are
+NetworkTables server time, which is the robot's clock.
 
 Nothing is sent until Lodestone is connected and knows the robot's clock.
 
@@ -23,27 +27,14 @@ Nothing is sent until Lodestone is connected and knows the robot's clock.
 One robot pose for every camera frame that gives one, up to about 354 a second. AdvantageScope can
 show it on the field as it is.
 
-The topic's timestamp is when the picture was taken, not when it was sent. Give that to WPILib's
-pose estimator. In Java:
-
-```java
-StructSubscriber<Pose2d> poses = NetworkTableInstance.getDefault()
-    .getStructTopic("/lodestone/lodestone/pose", Pose2d.struct)
-    .subscribe(new Pose2d(), PubSubOption.sendAll(true), PubSubOption.pollStorage(50));
-
-// Every loop. readQueue gives every pose since the last loop, not only the newest.
-for (var p : poses.readQueue()) {
-    estimator.addVisionMeasurement(p.value, p.serverTime * 1e-6);
-}
-```
-
-This example hasn't been run on a robot yet.
+The topic's timestamp is when the picture was taken, not when it was sent. It has no standard
+deviations, so use `measurement` for a pose estimator.
 
 ## measurement
 
 | Index | Field | Meaning |
 |---|---|---|
-| 0 | version | `1` |
+| 0 | version | `2` |
 | 1 | seq | Goes up by 1 each time; starts over when Lodestone restarts |
 | 2 | captureTimeUs | Middle of the exposure, µs |
 | 3 | x | m |
@@ -55,9 +46,12 @@ This example hasn't been run on a robot yet.
 | 9 | tagCount | How many tags the pose came from |
 | 10 | framesAveraged | Always 1 for now |
 
-**Scale up the standard deviations before you use them.** They describe a single frame. WPILib's
-estimator gives every measurement the same weight however often they come, so 350 a second would
-drown out odometry. Multiply them by a number you tune on your robot.
+**Scale up the standard deviations before you use them.** They describe a single frame, and WPILib's
+estimator doesn't account for how often measurements come. Each one moves the estimate by
+1 / (1 + vision / state) of the difference, where *vision* is the standard deviation you give it and
+*state* is the estimator's own, 0.1 unless you change it. Unscaled, 1 cm would move it 91% of the way
+on every frame, and wheel odometry would hardly count. Multiply them by a number
+you tune on your robot: 100 would make that 9% a frame, or most of the way in about 30 ms.
 
 **Check poses before using them.** Skip any that are off the field, more than 100 ms old, or more
 than 5 ms in the future.
@@ -68,7 +62,7 @@ About 10 times a second, whether or not there are tags.
 
 | Index | Field | Meaning |
 |---|---|---|
-| 0 | version | `1` |
+| 0 | version | `2` |
 | 1 | state | 0 idle, 1 tracking, 2 coasting, 3 reacquire, 4 sweep |
 | 2 | fps | Camera frames in the last second |
 | 3 | stripY | Top row of the strip, 0 to 500 |
@@ -83,7 +77,7 @@ knows where to look when it has lost every tag, instead of searching the whole i
 
 | Index | Field | Meaning |
 |---|---|---|
-| 0 | version | `1` |
+| 0 | version | `2` |
 | 1 | timeUs | When the pose was right, µs |
 | 2 | x | m |
 | 3 | y | m |
@@ -98,7 +92,7 @@ can change the port, or turn this off with 0, in the settings.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `LDST` |
-| 4 | 1 | Protocol version, `1` |
+| 4 | 1 | Protocol version, `2` |
 | 5 | 1 | Length of the camera's name, n |
 | 6 | n | The camera's name, ASCII |
 | 6 + n | 88 | The 11 values of `measurement`, as little-endian 64-bit floats |

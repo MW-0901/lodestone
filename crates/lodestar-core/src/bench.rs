@@ -389,6 +389,13 @@ async fn robot_connection(device: &Device, ssh: &Session) -> Result<Judged> {
             device.title()
         ));
     }
+    if received.other_version {
+        return Err(format!(
+            "The Lodestone on {} doesn't match this Lodestar. Replace it from Software, then run \
+             this again.",
+            device.title()
+        ));
+    }
     Ok(judge_connection(&received))
 }
 

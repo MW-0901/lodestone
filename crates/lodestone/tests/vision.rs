@@ -1,11 +1,12 @@
 //! Pose solving against the Python's recorded answers.
 use lodestone::vision::Vision;
-use lodestone_common::config::Config;
+use lodestone_common::config::{Config, FIELD_LENGTH_M, FIELD_WIDTH_M};
 use lodestone_common::field::{DEFAULT_LAYOUT, resolve_layout};
 use lodestone_common::geometry::wrap;
 use lodestone_common::settings::{Settings, SettingsStore, upgrade};
 use lodestone_napa::Detection;
 use serde_json::Value;
+use std::f64::consts::PI;
 
 fn floats(v: &Value) -> Vec<f64> {
     let list = v.as_array().unwrap();
@@ -62,7 +63,8 @@ fn matches_python() {
                 })
                 .collect();
             total += 1;
-            let (path, solution) = vision.solve(&cfg, &dets, case["prior"].as_f64());
+            let (path, solution) =
+                vision.solve(&cfg, &dets, case["prior"].as_f64().map(|h| h + PI));
             let outcomes: serde_json::Map<_, _> = vision
                 .outcomes
                 .iter()
@@ -78,12 +80,16 @@ fn matches_python() {
                 && match (&solution, &case["pose"]) {
                     (None, Value::Null) => true,
                     (Some(s), want @ Value::Array(_)) => {
+                        // The Python measured from the blue corner, with +X toward red
                         let w = floats(want);
+                        // For tags nearly in one plane, NAPA's standard deviations come from a search
+                        // that stops early, which shifts them slightly with the field's origin.
                         let near = |a: f64, b: f64| (a - b).abs() < 1e-5;
-                        near(s.pose.x, w[0])
-                            && near(s.pose.y, w[1])
-                            && near(wrap(s.pose.theta - w[2]), 0.0)
-                            && (0..3).all(|i| near(s.std_devs[i], w[3 + i]))
+                        near(s.pose.x, FIELD_LENGTH_M / 2.0 - w[0])
+                            && near(s.pose.y, FIELD_WIDTH_M / 2.0 - w[1])
+                            && near(wrap(s.pose.theta - w[2] - PI).abs(), 0.0)
+                            && (0..3)
+                                .all(|i| (s.std_devs[i] - w[3 + i]).abs() < 1e-5 + 0.005 * w[3 + i])
                             && near(s.distance, w[6])
                             && serde_json::json!(s.tag_ids) == case["tags"]
                             && serde_json::json!(s.ambiguous) == case["ambiguous"]

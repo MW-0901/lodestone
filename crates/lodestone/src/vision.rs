@@ -320,8 +320,8 @@ impl Vision {
         let pose = Pose2d::new(m[(0, 3)], m[(1, 3)], m[(1, 0)].atan2(m[(0, 0)]));
         let plausible = m[(2, 3)].abs() <= 0.15
             && m[(2, 2)] >= 10f64.to_radians().cos()
-            && (-0.5..=FIELD_LENGTH_M + 0.5).contains(&pose.x)
-            && (-0.5..=FIELD_WIDTH_M + 0.5).contains(&pose.y);
+            && pose.x.abs() <= FIELD_LENGTH_M / 2.0 + 0.5
+            && pose.y.abs() <= FIELD_WIDTH_M / 2.0 + 0.5;
         (self.bench || plausible).then_some(pose)
     }
 

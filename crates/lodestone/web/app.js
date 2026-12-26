@@ -787,6 +787,7 @@ async function importSettings(input) {
 }
 
 // ------------------------------------------------------------------ field drawing
+// WPILib 2027's field: from the center, +X toward the blue wall. Drawn with blue on the left.
 function fieldTransform(canvas, pad = 14) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -798,20 +799,21 @@ function fieldTransform(canvas, pad = 14) {
   const ox = (w - L * s) / 2, oy = (h - W * s) / 2;
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, s, X: (x) => ox + x * s, Y: (y) => oy + (W - y) * s, L, W, w, h, ox, oy };
+  return { ctx, s, X: (x) => ox + (L / 2 - x) * s, Y: (y) => oy + (W / 2 + y) * s, L, W, w, h, ox, oy };
 }
 function drawFieldBase(T, highlight = new Set(), disabled = new Set(), tags = field ? field.tags : []) {
-  const { ctx, s, X, Y, L, W } = T;
+  const { ctx, s, X, Y, L, W, ox, oy } = T;
   ctx.clearRect(0, 0, T.w, T.h);
-  ctx.fillStyle = "#121518"; ctx.fillRect(X(0), Y(W), L * s, W * s);
+  ctx.fillStyle = "#121518"; ctx.fillRect(ox, oy, L * s, W * s);
   ctx.strokeStyle = "#1c2025"; ctx.lineWidth = 1;
-  for (let x = 1; x < L; x++) { ctx.beginPath(); ctx.moveTo(X(x), Y(0)); ctx.lineTo(X(x), Y(W)); ctx.stroke(); }
-  for (let y = 1; y < W; y++) { ctx.beginPath(); ctx.moveTo(X(0), Y(y)); ctx.lineTo(X(L), Y(y)); ctx.stroke(); }
+  const line = (x0, y0, x1, y1) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+  for (let x = -Math.floor(L / 2); x <= L / 2; x++) line(X(x), oy, X(x), oy + W * s);
+  for (let y = -Math.floor(W / 2); y <= W / 2; y++) line(ox, Y(y), ox + L * s, Y(y));
   ctx.strokeStyle = "#343c46"; ctx.setLineDash([4, 4]);
-  ctx.beginPath(); ctx.moveTo(X(L / 2), Y(0)); ctx.lineTo(X(L / 2), Y(W)); ctx.stroke(); ctx.setLineDash([]);
-  ctx.strokeStyle = "#262b31"; ctx.strokeRect(X(0), Y(W), L * s, W * s);
-  ctx.fillStyle = "rgba(90,120,170,0.10)"; ctx.fillRect(X(0), Y(W), 0.6 * s, W * s);
-  ctx.fillStyle = "rgba(170,90,80,0.10)"; ctx.fillRect(X(L - 0.6), Y(W), 0.6 * s, W * s);
+  line(X(0), oy, X(0), oy + W * s); ctx.setLineDash([]);
+  ctx.strokeStyle = "#262b31"; ctx.strokeRect(ox, oy, L * s, W * s);
+  ctx.fillStyle = "rgba(90,120,170,0.10)"; ctx.fillRect(ox, oy, 0.6 * s, W * s);
+  ctx.fillStyle = "rgba(170,90,80,0.10)"; ctx.fillRect(ox + (L - 0.6) * s, oy, 0.6 * s, W * s);
   ctx.font = "9px JetBrains Mono"; ctx.textAlign = "center";
   for (const t of tags) {
     const off = disabled.has(t.id), hi = highlight.has(t.id);
@@ -827,7 +829,7 @@ function drawFieldBase(T, highlight = new Set(), disabled = new Set(), tags = fi
 function drawRobot(T, p, color, dashed, fill) {
   const { ctx, s, X, Y } = T;
   const half = 0.42 * s;
-  ctx.save(); ctx.translate(X(p.x), Y(p.y)); ctx.rotate(-p.theta);
+  ctx.save(); ctx.translate(X(p.x), Y(p.y)); ctx.rotate(Math.PI - p.theta);
   ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dashed ? [3, 3] : []);
   if (fill) { ctx.fillStyle = fill; ctx.fillRect(-half, -half, 2 * half, 2 * half); }
   ctx.strokeRect(-half, -half, 2 * half, 2 * half);
@@ -843,8 +845,8 @@ function drawField() {
   // Bench mode measures from the tag as if it were in the middle of the field, facing +x
   // (Layout::any_tag), so the real field's tags would only mislead.
   const bench = !!(st && st.bench);
-  const tags = bench ? (pose ? pose.tags : []).map((id) => ({ id, x: T.L / 2, y: T.W / 2, yaw: 0 })) : field ? field.tags : [];
-  $("field-note").textContent = bench ? "· bench mode: your tag is drawn in the middle" : "· blue-alliance origin";
+  const tags = bench ? (pose ? pose.tags : []).map((id) => ({ id, x: 0, y: 0, yaw: 0 })) : field ? field.tags : [];
+  $("field-note").textContent = bench ? "· bench mode: your tag is drawn in the middle" : "· measured from the center";
   drawFieldBase(T, new Set(pose ? pose.tags : []), new Set(bench ? [] : values.disabled_tags || []), tags);
   const { ctx, X, Y } = T;
   if (st && st.robot && st.robot.age_ms < 1000) drawRobot(T, st.robot, "#6b8870", true, "rgba(107,136,112,0.10)");

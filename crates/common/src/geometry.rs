@@ -4,7 +4,8 @@ use std::f64::consts::PI;
 
 use nalgebra::{Matrix3, Matrix4, Vector3};
 
-/// Robot pose on the field: meters and radians, WPILib blue-corner origin.
+/// Robot pose on the field: meters and radians, in WPILib 2027's coordinates: from the
+/// center of the field, with +X toward the blue alliance.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose2d {
     pub x: f64,
