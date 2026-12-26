@@ -13,7 +13,7 @@ that matter, so your robot gets a new pose about every 3 ms.
 - **Easy to keep the same:** the settings of all your cameras can live in a git repository, such as
   your robot code. Lodestar notices when a camera is different, and offers to sync it.
 - **Easy to check:** Lodestar, the desktop app, installs Lodestone, starts and stops it, and tests
-  each part of it on the bench.
+  each part of it on the bench. Its setup guide goes from a new camera to poses in your robot code.
 
 ## Status
 

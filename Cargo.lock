@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "lodestar"
-version = "0.5.0-rc.7"
+version = "0.5.0-rc.8"
 dependencies = [
  "lodestar-core",
  "serde",
@@ -2254,7 +2254,7 @@ dependencies = [
 
 [[package]]
 name = "lodestar-core"
-version = "0.5.0-rc.7"
+version = "0.5.0-rc.8"
 dependencies = [
  "getrandom 0.3.4",
  "gio",
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone"
-version = "0.5.0-rc.7"
+version = "0.5.0-rc.8"
 dependencies = [
  "flate2",
  "jpeg-encoder",
@@ -2291,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-common"
-version = "0.5.0-rc.7"
+version = "0.5.0-rc.8"
 dependencies = [
  "nalgebra",
  "serde",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-napa"
-version = "0.5.0-rc.7"
+version = "0.5.0-rc.8"
 dependencies = [
  "cc",
  "nalgebra",
@@ -2308,7 +2308,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-nt"
-version = "0.5.0-rc.7"
+version = "0.5.0-rc.8"
 dependencies = [
  "libc",
 ]

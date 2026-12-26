@@ -6,19 +6,27 @@ use lodestone_common::config::{
     FIELD_LENGTH_M, FIELD_WIDTH_M, MIN_THETA_STD_DEV, MIN_XY_STD_DEV, STD_DEV_INFLATION,
 };
 use lodestone_common::field::Layout;
-use lodestone_common::geometry::wrap;
+use lodestone_common::geometry::{rot_z, rotation, transform, translation, wrap};
 use lodestone_common::tracker::TagRows;
 use lodestone_common::{Config, Pose2d};
 use lodestone_napa::{
     Camera, CameraPose, Detection, Detector, DetectorOptions, GrayImage, MultiTagSolver,
     SingleTagPose, SingleTagSolver, TagLayout,
 };
-use nalgebra::Matrix4;
+use nalgebra::{Matrix3, Matrix4, Vector3};
 
 /// Tags and solves that fit worse than this are refused.
 const MAX_REPROJECTION_PX: f64 = 5.0;
 /// The covariance costs more than the solve and changes slowly, so it is kept this many frames.
 const COV_EVERY: u32 = 8;
+/// How far off the robot's heading is assumed to be, when a position is worked out from it.
+const HEADING_STD_DEV: f64 = 1.0 * std::f64::consts::PI / 180.0;
+/// Past this, the tag itself says that the robot's heading is wrong. Along a simulated drive, tags
+/// up to 6 m away still agreed with the right heading in 95% of frames, and with one 10 degrees off
+/// in 5%.
+const MAX_HEADING_DISAGREEMENT: f64 = 5.0 * std::f64::consts::PI / 180.0;
+/// Such a position says nothing about the heading, so the robot mustn't learn any from it.
+const NO_HEADING_STD_DEV: f64 = 100.0;
 
 /// The robot's pose from one frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +47,8 @@ pub enum Path {
     PerTag,
     /// All tags solved together, because no tag's own pose could be used.
     Multi,
+    /// One tag's position, with the robot's own heading.
+    KnownHeading,
     NoSingle,
     NoTagPose,
     FarMulti,
@@ -50,6 +60,7 @@ impl Path {
         match self {
             Self::PerTag => "per_tag",
             Self::Multi => "multi",
+            Self::KnownHeading => "known_heading",
             Self::NoSingle => "no_single",
             Self::NoTagPose => "no_tag_pose",
             Self::FarMulti => "far_multi",
@@ -259,6 +270,77 @@ impl Vision {
         (Path::Multi, Some(solution))
     }
 
+    /// The robot's position from one tag, taking its heading as known. A tag's own angle is the
+    /// least certain thing about it, and far away it moves the position a lot. In exchange, an
+    /// error in `heading` moves the position too, and doesn't average out.
+    ///
+    /// `None` if the tag is too far, or disagrees with the heading, or if the robot wouldn't be on
+    /// the floor.
+    pub fn solve_with_heading(
+        &self,
+        cfg: &Config,
+        detection: &Detection,
+        heading: f64,
+    ) -> Option<Solution> {
+        let single = self.single.solve(detection, &self.camera)?;
+        let distance = single.distance;
+        if distance > cfg.max_single_tag_distance_m {
+            return None;
+        }
+        let field_to_tag = self.multi.layout().field_to_tag(single.tag_id)?;
+        let (first, second) = single.field_to_camera(field_to_tag);
+        let agrees = |m: Matrix4<f64>| {
+            let m = m * cfg.camera_to_robot;
+            wrap(m[(1, 0)].atan2(m[(0, 0)]) - heading).abs() <= MAX_HEADING_DISAGREEMENT
+        };
+        if !agrees(first) && !second.is_some_and(agrees) {
+            return None;
+        }
+
+        // Every corner is on a known line from the camera, so where the camera is follows from
+        // least squares
+        let turn = rot_z(heading) * rotation(&cfg.robot_to_camera);
+        let h = self.multi.layout().tag_size() / 2.0;
+        // In the detector's order: bottom right, bottom left, top left, top right
+        let corners = [(h, -h), (-h, -h), (-h, h), (h, h)].map(|(y, z)| {
+            rotation(field_to_tag) * Vector3::new(0.0, y, z) + translation(field_to_tag)
+        });
+        let (mut a, mut b) = (Matrix3::zeros(), Vector3::zeros());
+        for (corner, &pixel) in corners.iter().zip(&detection.corners) {
+            let [x, y] = self.camera.undistort(pixel);
+            // A robot's axes are forward, left and up; a picture's are right, down and forward
+            for across in [Vector3::new(x, 1.0, 0.0), Vector3::new(y, 0.0, 1.0)] {
+                let n = turn * across;
+                a += n * n.transpose();
+                b += n * n.dot(corner);
+            }
+        }
+        let camera = a.try_inverse()? * b;
+        let to_camera = turn.transpose();
+        let squares = corners
+            .iter()
+            .zip(&detection.corners)
+            .map(|(corner, &[u, v])| {
+                let p = to_camera * (corner - camera);
+                let seen = self.camera.project(&Vector3::new(-p.y, -p.z, p.x));
+                (seen.x - u).powi(2) + (seen.y - v).powi(2)
+            });
+        // Per image axis, like the tag's own error
+        let error = (squares.sum::<f64>() / 8.0).sqrt();
+        let pose = self.on_floor(&(transform(&turn, &camera) * cfg.camera_to_robot))?;
+        if error > MAX_REPROJECTION_PX {
+            return None;
+        }
+        let xy = single_tag_std_dev(cfg, distance).hypot(HEADING_STD_DEV * distance);
+        Some(Solution {
+            pose,
+            std_devs: [xy, xy, NO_HEADING_STD_DEV],
+            tag_ids: vec![single.tag_id],
+            distance,
+            ambiguous: false,
+        })
+    }
+
     /// The robot pose from the tags solved together, and whether it is the mirror solution.
     fn pick_reference(
         &self,
@@ -362,14 +444,15 @@ impl Vision {
     }
 }
 
+/// How far off one tag's position may be, at a distance.
+fn single_tag_std_dev(cfg: &Config, d: f64) -> f64 {
+    cfg.std_floor_xy_m + cfg.std_per_m_single * d + cfg.std_single_tag_per_m2 * d * d
+}
+
 /// The mean of the tags' robot poses, weighted by an error model that grows with distance, so
 /// tags fade in and out smoothly instead of toggling.
 fn mean(cfg: &Config, used: &[(Pose2d, f64, i32)], ambiguous: bool) -> Solution {
-    let weight = |d: f64| {
-        let sigma =
-            cfg.std_floor_xy_m + cfg.std_per_m_single * d + cfg.std_single_tag_per_m2 * d * d;
-        1.0 / (sigma * sigma)
-    };
+    let weight = |d: f64| 1.0 / single_tag_std_dev(cfg, d).powi(2);
     let total: f64 = used.iter().map(|u| weight(u.1)).sum();
     let avg = |f: fn(&(Pose2d, f64, i32)) -> f64| {
         used.iter().map(|u| weight(u.1) / total * f(u)).sum::<f64>()

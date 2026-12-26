@@ -18,6 +18,24 @@ A frame lasts 2.83 ms. For each one, Lodestone:
 
 Sending comes before everything that can wait.
 
+### One far tag
+
+A tag's own angle is the least certain thing about it, and past about 3 m that moves the pose by many
+centimeters from frame to frame. If the robot sends its pose, Lodestone can take the heading from it
+instead, and only work out the position. That's steadier, and gives a pose where the tag alone is
+too unclear. But an error in the robot's heading then moves the position too, by 9 cm for 1° at 5 m,
+and averaging doesn't remove it.
+
+**Heading for a far tag**, on the **Pipeline tuning** page, says what to do with that position:
+
+- `record`, the default: only save it in recordings. `lodestone report` puts it next to the normal
+  pose, by distance, so you can see whether it would help on your robot.
+- `use`: send it when the only tag in view is over 3 m away, or when there would be no pose.
+- `off`: don't work it out.
+
+It's never used if the tag itself disagrees with the robot's heading by more than 5°, and the robot
+isn't told anything about its heading. It has only been tried in simulation so far.
+
 ## Following tags
 
 | State | What the strip does |

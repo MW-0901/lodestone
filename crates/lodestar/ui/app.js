@@ -19,7 +19,7 @@ const NAV = [
     ["recovery", "Tag recovery", "M13 5A6 6 0 1 0 14 9M13 1V5H9", 1],
     ["nt", "Robot connection", "M6 10L10 6M7 4L9 2A3 3 0 0 1 14 7L12 9M9 12L7 14A3 3 0 0 1 2 9L4 7", 1]]],
   ["Manage", [
-    ["guide", "Setup guide", "M3 14V2L13 5L3 8"],
+    ["guide", "Setup guide", "M3 14V2L13 5L3 8", 1],
     ["page", "Camera page", "M1 3H15V13H1ZM1 6H15M3 4.5H3.1", 1],
     ["software", "Software", "M8 2V10M5 7L8 10L11 7M2 13H14", 1],
     ["recordings", "Recordings", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8", 1],
@@ -39,7 +39,7 @@ const HELP = {
   fov: "Roughly measures how wide the camera sees, and compares it with the lens calibration.",
   recovery: "Times how long a lost tag takes to be found again.",
   nt: "Stands in for the robot over NetworkTables, and checks every pose that arrives.",
-  guide: "Will walk you through setting up a new device.",
+  guide: "From a new camera to poses in your robot code. Steps check themselves off as Lodestar sees them done.",
   page: "The page this camera hosts itself: live view, calibration and tuning.",
   software: "The Lodestone program on this device.",
   recordings: "Every run of Lodestone that this device has kept.",
@@ -74,6 +74,7 @@ const S = {
   nearby: null, // {looking, machines} | {error}, while the Devices page is open
   others: false, // other computers are showing
   frame: null, // the camera's own page, while it's showing
+  at: "", // which of its pages to open first
 };
 
 // ---- building the page: text always goes in as text, never as HTML
@@ -116,7 +117,7 @@ function go(page) {
   draw();
   document.getElementById("main").scrollTop = 0;
   if (page === "devices") { refresh(); look(); }
-  else if (S.who && ["page", "capture", "nt", "software"].includes(page) && !S.busy) check(S.who).then(draw);
+  else if (S.who && ["page", "capture", "nt", "software", "guide"].includes(page) && !S.busy) check(S.who).then(draw);
 }
 
 // Start and Stop, wherever they're shown. Start installs whatever is missing first.
@@ -163,7 +164,7 @@ function drawNav() {
     return el("div", {}, el("h3", {}, title), items.map(([page, name, icon, built]) => {
       const run = TESTS[page] && lastRun(page);
       const mark = !built ? ["dim", "Soon"] : page === "usb" ? ["warn", "Untested"] : run ? (run.passed ? ["good", "Passed"] : ["bad", "Failed"]) : ["", ""];
-      return el("button", { onclick: () => go(page), "aria-current": S.page === page ? "page" : null },
+      return el("button", { onclick: () => { S.at = ""; go(page); }, "aria-current": S.page === page ? "page" : null },
         el("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, el("path", { d: icon })),
         el("span", {}, name), el("span", { class: `small ${mark[0]}` }, mark[1]));
     }));
@@ -182,7 +183,7 @@ function draw() {
   const focus = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
   const built = ITEMS.find((i) => i[0] === S.page)[3];
-  const needsDevice = !["devices", "add", "results", "usb", "config", "match", "about"].includes(S.page);
+  const needsDevice = !["devices", "add", "results", "usb", "config", "match", "about", "guide"].includes(S.page);
   let body;
   if (!built) body = p("note", "Not built yet.");
   else if (needsDevice && !S.who) body = el("div", { class: "row" }, p("soft", "Add a device first."), button("Add over the network", () => go("add"), { class: "go" }));
@@ -389,7 +390,8 @@ const PAGES = {
     const bench = p("dim small", BENCH_HELP);
     if (!s.page) S.frame = null;
     if (!s.page) return [p("soft help", `This page comes from ${nameFor(S.who)} itself, and it's off until you start Lodestone.`), bar, bench];
-    if (S.frame?.src !== d.page_url) S.frame = el("iframe", { src: d.page_url, title: `${nameFor(S.who)}'s own page` });
+    const at = d.page_url + (S.at ? `#${S.at}` : "");
+    if (S.frame?.src !== at) S.frame = el("iframe", { src: at, title: `${nameFor(S.who)}'s own page` });
     const ended = s.running && BENCH_ENDED[s.bench_ended];
     if (ended) return [bar, p("warn", ended), S.frame];
     return s.running ? [bar, S.frame] : [bar, bench, S.frame];

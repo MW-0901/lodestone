@@ -60,6 +60,9 @@ found on your network. Otherwise, use **Add over the network**. Lodestar signs i
 Press **Start**. The first time, this installs Lodestone in `~/.lodestar` on the Pi. After that, Start also updates the Pi whenever your
 copy of Lodestar has something newer.
 
+**Setup guide** in Lodestar has the rest of the steps in order, with a button for each, and checks
+off the ones it sees done.
+
 Nothing starts by itself when a Raspberry Pi boots; you start and stop it from Lodestar.
 
 Then run the **Health** test. It checks the driver, camera, real-time priority and temperature.

@@ -70,6 +70,20 @@ pub struct Status {
     pub package: Option<String>,
     /// The camera's own page answers.
     pub page: bool,
+    pub setup: Setup,
+}
+
+/// What someone has set up on a camera, for the setup guide.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Setup {
+    /// Team number, or the robot's address.
+    pub team: Option<String>,
+    /// The field layout, if it isn't the one they all start with.
+    pub field: Option<String>,
+    pub frame_measured: bool,
+    /// It isn't on the floor, where they all start.
+    pub mounted: bool,
+    pub lens_calibrated: bool,
 }
 
 impl Device {
@@ -142,6 +156,17 @@ fn parse_status(out: &str) -> Status {
     let settings: String = lines.collect();
     let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
     let camera = settings["device_name"].as_str().and_then(own_name);
+    let text = |key: &str| {
+        let value = settings[key].as_str().filter(|v| !v.is_empty());
+        value.map(str::to_string)
+    };
+    let setup = Setup {
+        team: text("team"),
+        field: text("field_layout"),
+        frame_measured: settings["robot_size_measured"] == true,
+        mounted: settings["mount_up"].as_f64().is_some_and(|up| up > 0.0),
+        lens_calibrated: settings["intrinsics_calibrated"] == true,
+    };
     Status {
         board,
         camera,
@@ -151,6 +176,7 @@ fn parse_status(out: &str) -> Status {
         bench_ended: said.bench_ended,
         package,
         page: false,
+        setup,
     }
 }
 
@@ -299,6 +325,11 @@ mod tests {
         // The page is off, so its line is empty
         let off = parse_status(&format!("Pi\n1\n0\nabc\n\n{front}"));
         assert_eq!(off.camera.as_deref(), Some("front"));
+        let set = "{\"team\": \"9999\", \"mount_up\": 0.2,\n\"intrinsics_calibrated\": true}";
+        let ready = parse_status(&format!("Pi\n1\n0\nabc\n\n{set}")).setup;
+        assert_eq!(ready.team.as_deref(), Some("9999"));
+        assert!(ready.mounted && ready.lens_calibrated && !ready.frame_measured);
+        assert_eq!(off.setup, Setup::default());
         for unnamed in [
             "",
             "{}",

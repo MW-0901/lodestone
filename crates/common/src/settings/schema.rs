@@ -394,6 +394,11 @@ settings! {
     max_multi_only_distance_m: f64 = 5.5,
         Float, Live, basic, "tune", "Pose solving", "Max multi-tag-only distance", "m", [2, 10, 0.1], None,
         "Multi-tag fallback is biased by tag placement error at range.";
+    known_heading: String = "record".into(),
+        Choice, Live, basic, "tune", "Pose solving", "Heading for a far tag", "", [], choices(["off", "record", "use"]),
+        "Work out the position from one tag with the heading the robot sends. record: only save it \
+         in recordings, to compare. use: send it when the only tag is over 3 m away, or when \
+         there'd be no pose. It's as good as the robot's heading: 1° off is 9 cm at 5 m.";
     max_solve_std_xy_m: f64 = 0.9,
         Float, Live, advanced, "tune", "Pose solving", "Max solve uncertainty", "m", [0.1, 5, 0.01], None,
         "Reject multi-tag fallback solves NAPA rates this uncertain.";

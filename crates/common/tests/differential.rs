@@ -90,7 +90,13 @@ fn settings_match_python() {
     let mut payload = serde_json::to_value(store.payload()).unwrap();
     payload["path"] = json!("");
     // Newer than the Python program that these came from
-    for s in payload["schema"].as_array_mut().unwrap() {
+    let newer = "known_heading";
+    for part in ["values", "defaults"] {
+        payload[part].as_object_mut().unwrap().remove(newer);
+    }
+    let schema = payload["schema"].as_array_mut().unwrap();
+    schema.retain(|s| s["key"] != newer);
+    for s in schema {
         s.as_object_mut().unwrap().remove("scope").unwrap();
     }
     assert_eq!(payload, f["payload"]);

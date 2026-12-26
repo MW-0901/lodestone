@@ -53,6 +53,10 @@ estimator doesn't account for how often measurements come. Each one moves the es
 on every frame, and wheel odometry would hardly count. Multiply them by a number
 you tune on your robot: 100 would make that 9% a frame, or most of the way in about 30 ms.
 
+A `stdDevTheta` of 1 or more means that the heading isn't Lodestone's: it's the one your robot sent.
+That only happens if **Heading for a far tag** is set to `use`. WPILib's estimator then takes the
+position and leaves the heading alone.
+
 **Check poses before using them.** Skip any that are off the field, more than 100 ms old, or more
 than 5 ms in the future.
 

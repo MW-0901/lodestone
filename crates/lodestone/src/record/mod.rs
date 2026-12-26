@@ -324,11 +324,16 @@ impl Recorder {
                 s.tag_ids.len()
             )
         });
+        let with_heading = p.with_heading.as_ref().filter(|_| known);
+        let with_heading = with_heading.map_or(",,,".into(), |s| {
+            let at = s.pose;
+            format!("{:.4},{:.4},{:.5},{:.2}", at.x, at.y, at.theta, s.distance)
+        });
         // Writing to a string can't fail
         let _ = writeln!(
             self.frames,
             "{:.6},{:.6},{},{:.3},{:.3},{},{},,{},{},{},{},{},{clipped},{unknown},{},{},{pose},\
-             {:.3},{:.3},{:.3},{:.3},{:.3},{:.0},{}",
+             {:.3},{:.3},{:.3},{:.3},{:.3},{:.0},{},{with_heading}",
             f.received,
             f.frame.ts,
             f.frame.seq,
