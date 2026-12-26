@@ -187,7 +187,8 @@ function draw() {
   if (!built) body = p("note", "Not built yet.");
   else if (needsDevice && !S.who) body = el("div", { class: "row" }, p("soft", "Add a device first."), button("Add over the network", () => go("add"), { class: "go" }));
   else body = (PAGES[S.page] || testPage)();
-  const msg = S.message[S.page];
+  let msg = S.message[S.page];
+  if (needsDevice && msg && msg[1] === S.status[S.who]?.error) msg = null; // the page says it already
   const kids = [el("div", {}, el("h1", {}, nameOf(S.page)), p("help", HELP[S.page])),
     msg ? el("p", { class: msg[0], role: "status" }, msg[1]) : "", ...[body].flat()].filter(Boolean);
   // The camera's page loads again if its frame is moved at all, so the rest changes around it.
@@ -356,8 +357,8 @@ const PAGES = {
       field("host", "Address", { placeholder: "raspberrypi.local" }),
       field("user", "Username"),
       field("password", "Password", { type: "password" }),
-      p("dim small", "The password is used once, to leave Lodestar's key on the device. It isn't saved."),
       el("details", { open: !!S.form.key }, el("summary", {}, "Use a key file instead"), field("key", "", { "aria-label": "Key file", placeholder: "/home/you/.ssh/id_ed25519" })),
+      p("dim small", "Lodestar uses the password or key file once, to leave its own key on the device. It doesn't save either."),
       el("button", { class: "go", disabled: busy }, busy ? "Connecting…" : "Connect"));
   },
 

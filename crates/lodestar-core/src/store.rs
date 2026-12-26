@@ -208,7 +208,10 @@ impl Store {
 }
 
 pub fn load_key(path: &Path) -> Result<PrivateKey> {
-    load_secret_key(path, None).map_err(|e| format!("Can't use the key {}: {e}", path.display()))
+    if !path.exists() {
+        return Err(format!("There's no key file at {}.", path.display()));
+    }
+    load_secret_key(path, None).map_err(|e| format!("Can't use the key {}: {e}.", path.display()))
 }
 
 #[cfg(test)]
