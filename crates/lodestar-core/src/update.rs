@@ -75,21 +75,43 @@ pub fn check() -> Result<Option<String>> {
     Ok(pick(releases, OURS))
 }
 
-/// Downloads that version and puts it where this one is. `exe` is the program that's running, and
-/// `folder` is for the download. Returns what to open afterwards.
-pub fn update(exe: &Path, folder: &Path, version: &str, progress: &Progress) -> Result<PathBuf> {
+/// A newer Lodestar that's unpacked next to this one.
+pub struct Ready {
+    pub version: String,
+    place: Place,
+    files: PathBuf,
+    download: PathBuf,
+}
+
+/// Downloads that version and unpacks it, without changing this one. `exe` is the program that's
+/// running, and `folder` is for the download.
+pub fn prepare(exe: &Path, folder: &Path, version: &str, progress: &Progress) -> Result<Ready> {
     if !is_newer(version, OURS) {
         return Err(format!("Lodestar {version} isn't newer than this one."));
     }
     let place = Place::of(exe)?;
     place.prepare()?; // before the download, in case it can't be done
-    let archive = download(folder, version, &package(version), progress);
-    let archive = archive.inspect_err(|_| place.clean())?;
-    let result = place.replace(&archive);
-    // On Windows, the old program can't be deleted while it runs. The new one does it.
-    place.clean();
-    let _ = fs::remove_dir_all(folder);
-    result
+    let files = download(folder, version, &package(version), progress).and_then(|archive| {
+        let files = place.unpack(&archive);
+        files.inspect_err(|_| drop(fs::remove_dir_all(folder)))
+    });
+    Ok(Ready {
+        version: version.into(),
+        files: files.inspect_err(|_| place.clean())?,
+        place,
+        download: folder.into(),
+    })
+}
+
+impl Ready {
+    /// Puts it where this one is, and returns what to open. If that fails, this one stays.
+    pub fn swap(self) -> Result<PathBuf> {
+        let result = self.place.swap(&self.files);
+        // On Windows, the old program can't be deleted while it runs. The new one does it.
+        self.place.clean();
+        let _ = fs::remove_dir_all(self.download);
+        result
+    }
 }
 
 /// Deletes what the last update left behind.
@@ -157,20 +179,28 @@ impl Place {
         })
     }
 
-    /// Puts back everything if anything goes wrong.
-    fn replace(&self, archive: &Path) -> Result<PathBuf> {
-        let (new, old) = (self.work().join("new"), self.work().join("old"));
+    /// Returns the folder with everything that was in the archive.
+    fn unpack(&self, archive: &Path) -> Result<PathBuf> {
+        let new = self.work().join("new");
         unpack(archive, &new)?;
-        let failed = |e| format!("Can't put the new Lodestar in place: {e}");
-        let inside = fs::read_dir(&new).map_err(failed)?.flatten().next();
-        let new = inside.map(|f| f.path()).unwrap_or_default();
-        if !new.join(self.shipped_as).exists() {
+        let inside = fs::read_dir(&new).ok().and_then(|d| d.flatten().next());
+        let files = inside.map(|f| f.path()).unwrap_or_default();
+        if !files.join(self.shipped_as).exists() {
             return Err("There's no Lodestar in the download.".into());
         }
+        Ok(files)
+    }
+
+    /// Puts back everything if anything goes wrong.
+    fn swap(&self, new: &Path) -> Result<PathBuf> {
+        let old = self.work().join("old");
+        let failed = |e: std::io::Error| format!("Can't put the new Lodestar in place: {e}");
         let mut done: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
         let mut swap = || {
-            for file in fs::read_dir(&new)? {
-                let file = file?;
+            let mut files: Vec<_> = fs::read_dir(new)?.collect::<std::io::Result<_>>()?;
+            // The program itself comes last, so there's always one that opens
+            files.sort_by_key(|f| f.file_name() == self.shipped_as);
+            for file in files {
                 let main = file.file_name() == self.shipped_as;
                 // Next to an app, there may be anything
                 if !main && self.shipped_as.ends_with(".app") {
@@ -343,9 +373,10 @@ mod tests {
         let place = Place::of(&exe).unwrap();
         // Something's in the way of keeping the old one
         place.prepare().unwrap();
+        let files = place.unpack(&archive).unwrap();
         let in_the_way = root.join(WORK).join("old").join(main.file_name().unwrap());
         write(&in_the_way.join("full"), "");
-        assert!(place.replace(&archive).is_err());
+        assert!(place.swap(&files).is_err());
         assert_eq!(read(&exe), "old");
         assert_eq!(read(&root.join("lodestone-aarch64")), "old");
         assert_eq!(read(&root.join("rpiboot/gone")), "old");
@@ -360,7 +391,9 @@ mod tests {
             ping.args(["-n", "30", "127.0.0.1"]).spawn().unwrap()
         };
         place.prepare().unwrap();
-        assert_eq!(place.replace(&archive).unwrap(), main);
+        let files = place.unpack(&archive).unwrap();
+        assert_eq!(read(&root.join("lodestone-aarch64")), "old");
+        assert_eq!(place.swap(&files).unwrap(), main);
         #[cfg(windows)]
         {
             assert!(running.try_wait().unwrap().is_none());
