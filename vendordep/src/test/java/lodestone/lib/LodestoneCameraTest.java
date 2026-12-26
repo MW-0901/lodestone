@@ -54,7 +54,8 @@ class LodestoneCameraTest {
     socket = new UdpSocket(udpPort);
     camera = new LodestoneCamera("front", robot, socket);
     await(() -> pi.isConnected() && pi.getServerTimeOffset().isPresent());
-    // Until the robot's subscriptions reach the camera's side, values wait up to 0.1 s.
+    // Until the robot's subscriptions reach the camera's side, only the last of several values is
+    // sent. Tests also flush as Lodestone does, or values wait up to 0.1 s and are too old.
     Timer.delay(0.2);
   }
 
@@ -71,6 +72,7 @@ class LodestoneCameraTest {
   void readsNetworkTables() {
     double capture = Timer.getMonotonicTimestamp();
     measurements.set(measurement(0, capture, 1.5));
+    pi.flush();
     LodestoneMeasurement m = awaitMeasurement();
     assertEquals(1.5, m.pose().getX());
     assertEquals(capture, m.timestamp(), 1e-6);
@@ -87,6 +89,7 @@ class LodestoneCameraTest {
     // The copy of the first is skipped; the second only comes over NetworkTables.
     measurements.set(first);
     measurements.set(measurement(1, capture + 0.001, 2));
+    pi.flush();
     assertEquals(2, awaitMeasurement().pose().getX());
     assertTrue(camera.getAllUnread().isEmpty());
   }
@@ -98,6 +101,7 @@ class LodestoneCameraTest {
       try (LodestoneCamera second = new LodestoneCamera("front", robot, blocked)) {
         assertFalse(blocked.isOpen());
         measurements.set(measurement(0, Timer.getMonotonicTimestamp(), 1));
+        pi.flush();
         await(() -> second.getLatest().isPresent());
       }
     }
@@ -126,6 +130,7 @@ class LodestoneCameraTest {
     assertAlert("Lodestone camera \"front\" is disconnected");
 
     statuses.set(new double[] {2, 1, 354, 120, 61.5});
+    pi.flush();
     await(camera::isConnected);
     assertEquals(new LodestoneStatus(State.TRACKING, 354, 61.5), camera.getStatus().orElseThrow());
     assertEquals(0, AlertSim.getActive().length);
@@ -141,6 +146,7 @@ class LodestoneCameraTest {
     versionOne[0] = 1;
     measurements.set(versionOne);
     statuses.set(new double[] {1, 1, 354, 120, 61.5});
+    pi.flush();
     String start = "Lodestone camera \"front\" uses protocol version ";
     awaitAlert(start + "1, but this robot code needs 2. Update Lodestone on the camera.");
     assertFalse(camera.isConnected());
@@ -148,9 +154,11 @@ class LodestoneCameraTest {
     assertTrue(camera.getAllUnread().isEmpty());
 
     statuses.set(new double[] {3, 1, 354, 120, 61.5});
+    pi.flush();
     awaitAlert(start + "3, but this robot code needs 2. Update LodestoneLib.");
 
     statuses.set(new double[] {2, 1, 354, 120, 61.5});
+    pi.flush();
     await(camera::isConnected);
     assertEquals(0, AlertSim.getActive().length);
   }
