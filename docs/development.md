@@ -13,6 +13,7 @@ Lodestone and Lodestar are written in Rust.
 | `crates/nt/` | NetworkTables, with WPILib's own library, and UDP |
 | `crates/lodestar/` | Lodestar, the desktop app |
 | `crates/lodestar-core/` | What Lodestar does: finding devices, SSH, installing and testing |
+| `vendordep/` | [LodestoneLib](../vendordep/README.md), the Java library for robot code |
 | `driver/` | Patch for Raspberry Pi's OV9281 driver, a Makefile that applies it, and what loads it |
 | `tools/device-build/` | Builds what goes on the Pi |
 | `tools/device-image/` | Makes the image for a Luma, and starts it in QEMU with a pretend camera |
@@ -99,10 +100,15 @@ starts it in QEMU, and checks that Lodestone finds a tag.
 
 Nothing there has a camera, so run the [bench tests](bench-tests.md) on a real one before a release.
 
+## Pull requests
+
+`main` only takes pull requests, and only once the automatic tests pass.
+
 ## Releases
 
 1. Set `version` in `Cargo.toml`, without `-dev`, and run `cargo check` so that `Cargo.lock` follows.
-2. Commit and push that, then tag it: `git tag v0.5.0 && git push origin v0.5.0`.
+2. Get that into `main` with a pull request, then tag it there:
+   `git tag v0.5.0 && git push origin v0.5.0`. A pushed tag can't be moved or deleted.
 3. GitHub tests and builds it, and drafts a release. Try the download, edit the notes, and publish it
    on GitHub.
 4. Set `version` to the next one, with `-dev`.

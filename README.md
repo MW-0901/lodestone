@@ -47,13 +47,14 @@ Lodestone is in development. Downloads for trying it out go on the
 | [Bench tests](docs/bench-tests.md) | What each test checks, and what to do when one fails |
 | [Robot protocol](docs/protocol.md) | NetworkTables topics and the UDP packet |
 | [How it works](docs/how-it-works.md) | From strip to pose, strip timing, and measured speed |
+| [LodestoneLib](vendordep/README.md) | The Java library for robot code. Not published yet |
 | [Development](docs/development.md) | Repository layout, building and testing |
 
 ## License
 
 GPL-3.0-only (see [LICENSE](LICENSE)), as the [NAPA](crates/napa/licenses/napa/NOTICE) tag
 detector requires. The camera driver patch in `driver/` is GPL-2.0-only, like the Linux driver it
-changes.
+changes. The library for robot code in [`vendordep/`](vendordep/README.md) is under the MIT license.
 
 The licenses of everything built into the programs are in
 [`crates/lodestone/licenses.txt`](crates/lodestone/licenses.txt) and
