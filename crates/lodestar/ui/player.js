@@ -29,6 +29,7 @@ const openRecording = (name, r) => task("open", async (page) => {
   K.getting = r;
   K.opening = true;
   K.bytes = 0;
+  closeRecording(true);
   const watch = setInterval(async () => {
     K.bytes = await invoke("downloaded");
     if (S.page === page) draw();
@@ -36,7 +37,7 @@ const openRecording = (name, r) => task("open", async (page) => {
   try {
     draw();
     const about = await invoke("open_recording", { name, id: r.id });
-    if (S.who === name) V = viewer(name, r, about);
+    if (S.who === name) V = viewer("recordings", name, r, about);
     else await invoke("close_recording");
   } finally {
     clearInterval(watch);
@@ -45,18 +46,19 @@ const openRecording = (name, r) => task("open", async (page) => {
   }
 });
 
-function closeRecording() {
+// Opening another one closes it in Rust too
+function closeRecording(replaced = false) {
   if (!V) return;
   V.gone = true;
   V.playing = false;
   if (V.picture?.url) URL.revokeObjectURL(V.picture.url);
   V = null;
-  invoke("close_recording");
+  if (!replaced) invoke("close_recording");
 }
 
-function viewer(name, r, about) {
+function viewer(page, name, r, about) {
   const v = {
-    name, r, about, t: 0, from: 0, to: Math.max(about.seconds, NARROWEST), speed: 1, playing: false,
+    page, name, r, about, t: 0, from: 0, to: Math.max(about.seconds, NARROWEST), speed: 1, playing: false,
     now: null, part: null, hover: null, picture: null, gone: false,
     field: el("canvas", { class: "field", role: "img", "aria-label": "The field from above, with where the camera put the robot" }),
     line: el("canvas", { class: "timeline", id: "timeline", tabindex: "0", role: "slider", "aria-label": "Time in the recording", "aria-valuemin": 0, "aria-valuemax": about.seconds }),
@@ -83,9 +85,9 @@ function layout(v) {
   const pictures = about.pictures.length > 0;
   return el("div", { class: "viewer" },
     el("div", { class: "row" },
-      button("All recordings", () => { closeRecording(); draw(); }),
-      el("div", { class: "cell" }, el("h2", {}, started(v.r.id)), p("soft small", [lasted(about.seconds), about.bench && "bench mode", about.version && `Lodestone ${about.version}`].filter(Boolean).join(", "))),
-      button("Download", () => download(v.name, v.r))),
+      button("All recordings", () => { closeRecording(); if (v.page === "file") readKept(); draw(); }),
+      el("div", { class: "cell" }, el("h2", {}, started(v.r.id)), p("soft small", [!v.name && about.camera, lasted(about.seconds), about.bench && "bench mode", about.version && `Lodestone ${about.version}`].filter(Boolean).join(", "))),
+      v.name ? button("Download", () => download(v.name, v.r)) : null),
     about.bench ? p("dim small", "In bench mode, poses are measured from the tag, which is drawn in the middle of the field.") : null,
     about.no_layout != null ? p("warn small", `The tags can't be drawn, because the field layout ${about.no_layout || "it used"} wasn't found.`) : null,
     el("div", { class: "stage" }, el("div", { class: "scene" }, v.field, v.shot), v.facts),
@@ -135,7 +137,7 @@ async function latest(v, what, ask, done) {
     const got = await ask();
     if (!v.gone) done(got);
   } catch (e) {
-    if (!v.gone) { S.message.recordings = ["bad", String(e)]; v.playing = false; if (S.page === "recordings") draw(); }
+    if (!v.gone) { S.message[v.page] = ["bad", String(e)]; v.playing = false; if (S.page === v.page) draw(); }
   }
   const { next } = line[what];
   line[what] = null;
@@ -178,7 +180,7 @@ function play(v) {
   let last = performance.now();
   const next = (time) => {
     if (!v.playing || v.gone) return;
-    if (S.page !== "recordings") { stop_playing(v); return; }
+    if (S.page !== v.page) { stop_playing(v); return; }
     v.t += Math.min(0.25, (time - last) / 1000) * v.speed;
     last = time;
     if (v.t >= v.about.seconds) { v.t = v.about.seconds; stop_playing(v); }
@@ -200,7 +202,7 @@ async function picture(v, way) {
   drawPicture(v);
   seek(v, next.t);
   try {
-    const data = await invoke("recording_picture", { name: v.name, id: v.r.id, file: next.file });
+    const data = await invoke("recording_picture", { file: next.file });
     if (v.gone || v.picture !== mine) return;
     mine.url = URL.createObjectURL(new Blob([data], { type: "image/png" }));
   } catch (e) { mine.none = String(e); }

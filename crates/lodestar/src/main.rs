@@ -10,6 +10,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
 struct Listed {
@@ -275,16 +276,32 @@ async fn download_recording(
 
 /// The recording that's being looked through.
 #[derive(Default)]
-struct Opened(Mutex<Option<Arc<Playback>>>);
+struct Opened(Mutex<Option<(Arc<Playback>, Source)>>);
+
+/// Where its pictures are.
+#[derive(Clone)]
+enum Source {
+    Device { name: String, id: String },
+    File(PathBuf),
+}
 
 impl Opened {
-    fn get(&self) -> Result<Arc<Playback>> {
+    fn both(&self) -> Result<(Arc<Playback>, Source)> {
         let opened = self.0.lock().unwrap_or_else(|e| e.into_inner());
         opened.clone().ok_or("No recording is open.".into())
     }
 
-    fn set(&self, to: Option<Playback>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = to.map(Arc::new);
+    fn get(&self) -> Result<Arc<Playback>> {
+        self.both().map(|(recording, _)| recording)
+    }
+
+    fn set(&self, recording: Playback, from: Source) {
+        let opened = Some((Arc::new(recording), from));
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = opened;
+    }
+
+    fn close(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -297,19 +314,46 @@ async fn open_recording(
     name: String,
     id: String,
 ) -> Result<playback::Overview> {
-    opened.set(None); // a long one takes a lot of memory
+    opened.close(); // a long one takes a lot of memory
     let device = store.device(&name)?;
     let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&folder).map_err(|e| format!("Can't use {}: {e}", folder.display()))?;
     let (recording, layout) = saved::open(&store, &device, &id, &folder, &progress).await?;
     let overview = recording.overview(layout.as_deref());
-    opened.set(Some(recording));
+    opened.set(recording, Source::Device { name, id });
     Ok(overview)
+}
+
+#[tauri::command(async)]
+fn open_recording_file(opened: State<Opened>, path: PathBuf) -> Result<playback::Overview> {
+    opened.close();
+    let recording = saved::open_file(&path)?;
+    let overview = recording.overview(None);
+    opened.set(recording, Source::File(path));
+    Ok(overview)
+}
+
+/// Asks for a recording's file. Nothing if they change their mind.
+#[tauri::command(async)]
+fn choose_recording_file(app: AppHandle) -> Result<Option<PathBuf>> {
+    let mut ask = app.dialog().file().set_title("Open a recording");
+    ask = ask.add_filter("Recordings", &["tar"]);
+    if let Ok(folder) = downloads(&app) {
+        ask = ask.set_directory(folder);
+    }
+    let chosen = ask.blocking_pick_file();
+    let path = chosen.map(|f| f.into_path().map_err(|e| e.to_string()));
+    path.transpose()
+}
+
+#[tauri::command(async)]
+fn kept_recordings(app: AppHandle) -> Result<Vec<saved::Kept>> {
+    saved::kept(&downloads(&app)?)
 }
 
 #[tauri::command]
 fn close_recording(opened: State<Opened>) {
-    opened.set(None);
+    opened.close();
 }
 
 #[tauri::command(async)]
@@ -330,11 +374,15 @@ fn recording_now(opened: State<Opened>, t: f64, step: i32) -> Result<playback::N
 #[tauri::command]
 async fn recording_picture(
     store: State<'_, Store>,
-    name: String,
-    id: String,
+    opened: State<'_, Opened>,
     file: String,
 ) -> Result<tauri::ipc::Response> {
-    let picture = saved::picture(&store, &store.device(&name)?, &id, &file).await?;
+    let picture = match opened.both()?.1 {
+        Source::Device { name, id } => {
+            saved::picture(&store, &store.device(&name)?, &id, &file).await?
+        }
+        Source::File(path) => saved::picture_in(&path, &file)?,
+    };
     Ok(tauri::ipc::Response::new(picture))
 }
 
@@ -439,6 +487,7 @@ fn main() {
     #[cfg(windows)]
     flash::help();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(discover::Finder::default())
         .manage(Shipped::default())
         .manage(Flashing::default())
@@ -485,6 +534,9 @@ fn main() {
             recordings,
             download_recording,
             open_recording,
+            open_recording_file,
+            choose_recording_file,
+            kept_recordings,
             close_recording,
             recording_part,
             recording_now,
