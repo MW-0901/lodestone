@@ -85,10 +85,15 @@ over 20 ms count as 20 ms. Both are in [`StdDevs.java`](src/main/java/lodestone/
 
 ## Simulation
 
-`LodestoneCameraSim` is a pretend camera that always sees tags:
+`LodestoneCameraSim` is a pretend camera. It works out which tags a real one would see from where the
+simulated robot is, and gives no measurements while there are none:
 
 ```java
-private final LodestoneCameraSim frontSim = new LodestoneCameraSim("front");
+// 30 cm ahead of the robot's middle and 50 cm up, looking up by 15 degrees
+private final LodestoneCameraSim frontSim =
+    new LodestoneCameraSim(
+        "front",
+        new Transform3d(0.3, 0, 0.5, new Rotation3d(0, Math.toRadians(-15), 0)));
 
 @Override
 public void simulationPeriodic() {
@@ -96,7 +101,22 @@ public void simulationPeriodic() {
 }
 ```
 
-`frontSim.setTagsVisible(false)` shows how the robot drives without vision.
+To see it in AdvantageScope's 3D field, add `/lodestone/front/sim/tags`, the tags in view, and
+`/lodestone/front/sim/camera`.
+
+It follows Lodestone's own rules: a tag has to be fully in the picture, within 6 m, and turned no more
+than 75 degrees away. Only tags that fit in one strip of 300 rows count together. Noise grows with
+distance.
+
+| | |
+|---|---|
+| `setHorizontalFov(degrees)` | For another lens. 80 degrees unless you set it |
+| `setField(field)` | For another field. WPILib's default unless you set it |
+| `setBlocked(true)` | To drive without vision |
+| `getVisibleTags()` | The IDs of the tags in the last picture |
+
+It doesn't know about robots and field parts in the way, blur, or light. It takes one picture for each
+loop, so it's slower than a real camera.
 
 ## Building
 

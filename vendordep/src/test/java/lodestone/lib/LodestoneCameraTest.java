@@ -21,6 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.networktables.DoubleArrayPublisher;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.networktables.PubSubOption;
@@ -178,21 +180,31 @@ class LodestoneCameraTest {
 
   @Test
   void readsTheSimulatedCamera() {
-    Pose2d truth = new Pose2d(3, 1, Rotation2d.CCW_90DEG);
+    // 2 m in front of tag 1, facing it
+    Pose2d truth = new Pose2d(-1.607, -3.39, Rotation2d.PI);
+    Transform3d mount = new Transform3d(0, 0, 0.5, new Rotation3d());
     try (LodestoneCamera real = new LodestoneCamera("sim");
-        LodestoneCameraSim sim = new LodestoneCameraSim("sim")) {
+        LodestoneCameraSim sim = new LodestoneCameraSim("sim", mount)) {
       sim.update(truth);
       LodestoneMeasurement m = real.getLatest().orElseThrow();
-      assertEquals(0, m.pose().getTranslation().getDistance(truth.getTranslation()), 0.1);
-      assertEquals(Math.PI / 2, m.pose().getRotation().getRadians(), 0.05);
+      assertEquals(0, m.pose().getTranslation().getDistance(truth.getTranslation()), 0.3);
+      assertTrue(sim.getVisibleTags().contains(1));
+      assertEquals(sim.getVisibleTags().size(), m.tagCount());
+      assertEquals(0, m.pose().getRotation().minus(truth.getRotation()).getRadians(), 0.15);
       assertEquals(Timer.getMonotonicTimestamp(), m.timestamp(), 0.05);
       assertEquals(State.TRACKING, real.getStatus().orElseThrow().state());
 
-      sim.setTagsVisible(false);
+      sim.setBlocked(true);
       Timer.delay(0.11);
       sim.update(truth);
       assertTrue(real.getLatest().isEmpty());
       assertEquals(State.SWEEP, real.getStatus().orElseThrow().state());
+
+      // Turned away from every tag, against the wall
+      sim.setBlocked(false);
+      sim.update(new Pose2d(0, 3.5, Rotation2d.CCW_90DEG));
+      assertTrue(real.getLatest().isEmpty());
+      assertEquals(List.of(), sim.getVisibleTags());
     }
   }
 

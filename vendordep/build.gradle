@@ -33,7 +33,7 @@ configurations {
 
 dependencies {
     // Robot projects already have WPILib, so it isn't listed as a dependency of the library.
-    for (name in ['hal', 'ntcore', 'wpilibj', 'wpimath', 'wpiunits', 'wpiutil']) {
+    for (name in ['fields', 'hal', 'ntcore', 'wpilibj', 'wpimath', 'wpiunits', 'wpiutil']) {
         compileOnly "org.wpilib.${name}:${name}-java:${wpilib}"
         testImplementation "org.wpilib.${name}:${name}-java:${wpilib}"
     }
