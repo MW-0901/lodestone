@@ -1,5 +1,5 @@
-# Pushing a tag such as v0.5.0 tests and builds everything, and drafts a release. Nobody sees the
-# draft until someone publishes it on GitHub. See docs/development.md.
+# Pushing a tag such as v0.5.0 tests and builds everything, publishes the library for robot code, and
+# drafts a release. Nobody sees the draft until someone publishes it on GitHub. See docs/development.md.
 name: Release
 
 on:
@@ -29,6 +29,28 @@ jobs:
   build:
     needs: version
     uses: ./.github/workflows/ci.yml
+
+  library:
+    name: Publish the library for robot code
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # Keeps its access, to push to the `maven` branch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          tools/ci/publish-library.sh
 
   draft:
     name: Draft the release
