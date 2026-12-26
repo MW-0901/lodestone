@@ -104,3 +104,22 @@ progress::-webkit-progress-value{background:var(--brand);border-radius:4px}
 .guide>li{border-bottom:1px solid var(--line)}
 .guide summary{display:flex;justify-content:space-between;gap:16px;padding:13px 0;font:600 16px/1.4 "Space Grotesk",sans-serif;color:var(--ink)}
 .guide .form{max-width:none;gap:12px;padding:0 0 20px 22px}
+.viewer{display:flex;flex-direction:column;gap:12px}
+.tools{gap:6px}.tools button,.tools select{min-height:31px;height:31px;padding:0 11px}.tools .clock{margin:0 10px}.tools>p{margin-left:8px}
+.viewer canvas{display:block;width:100%}
+.stage{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.scene{flex:2 1 420px}.field{border-radius:6px;background:var(--panel)}.viewer canvas[hidden]{display:none}
+.stage .facts{flex:1 1 270px}
+.facts{font-variant-numeric:tabular-nums;font-size:14px}
+.facts>p{font-weight:600;padding-bottom:6px}
+.facts>div{display:flex;justify-content:space-between;gap:16px;padding:2px 0;border-top:1px solid var(--line)}
+.facts>div>:last-child{text-align:right}.facts .soft{white-space:nowrap}.brand-ink{color:var(--brand)}
+.clock{font-variant-numeric:tabular-nums;font-weight:500;min-width:150px}
+.over{position:relative}
+.timeline{cursor:pointer;touch-action:none}
+.tip{position:absolute;top:34px;z-index:1;padding:5px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--panel);pointer-events:none;max-width:340px}
+.moments{max-height:330px;overflow-y:auto;border-top:1px solid var(--line)}
+.moments button{display:flex;align-items:center;gap:12px;width:100%;min-height:36px;padding:7px 8px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;font-weight:400;font-variant-numeric:tabular-nums}
+.moments button:hover{background:var(--raised)}
+.moments .dot{flex:none}.moments span:first-child{flex:0 0 58px}
+.shot{display:flex;flex-direction:column;justify-content:center;overflow:hidden}.shot:empty{display:none}.shot figure{margin:0}.shot img{display:block;max-width:100%;border-radius:6px}

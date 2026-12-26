@@ -77,15 +77,18 @@ PAGES.recordings = () => {
   const name = S.who;
   readSaved("recordings");
   const { list, error } = K.of[`${name}/recordings`];
+  if (V && V.name !== name) closeRecording();
   const again = button("Read again", () => readSaved("recordings", true), { disabled: (!list && !error) || !!S.busy });
   if (error) return [p("bad", error), el("div", { class: "row" }, again)];
   if (!list) return p("dim", "Reading…");
   if (!list.length) return [p("soft help", "No recordings. Lodestone records each run while Record telemetry is on, on its Camera page."), el("div", { class: "row" }, again)];
   const getting = K.getting && el("div", { class: "form" },
-    p("", `Downloading the recording from ${started(K.getting.id)}…`),
-    el("progress", { max: 1, value: K.bytes ? Math.min(1, K.bytes / K.getting.bytes) : null, "aria-label": "Download" }),
-    p("soft small", `${inMB(K.bytes)} of about ${inMB(K.getting.bytes)}`),
+    p("", `${K.opening ? "Opening" : "Downloading"} the recording from ${started(K.getting.id)}…`),
+    // Opening one leaves out most of it, and only the camera knows how much
+    el("progress", { max: 1, value: K.bytes && !K.opening ? Math.min(1, K.bytes / K.getting.bytes) : null, "aria-label": "Download" }),
+    p("soft small", K.opening ? `${inMB(K.bytes)} so far` : `${inMB(K.bytes)} of about ${inMB(K.getting.bytes)}`),
     button("Stop", () => invoke("stop_download")));
+  if (V) return [getting, V.root];
   const total = list.reduce((sum, r) => sum + r.bytes, 0);
   const shown = K.all ? list : list.slice(0, NEWEST);
   const note = (r) => r.live ? ["warn", "Recording now"] : r.cut_short ? ["soft", "Cut short"] : ["", r.matches.join(", ")];
@@ -96,7 +99,9 @@ PAGES.recordings = () => {
       el("tbody", {}, shown.map((r) => el("tr", {},
         [started(r.id), lasted(r.seconds), r.poses?.toLocaleString() ?? "–", inMB(r.bytes)].map((t) => el("td", {}, t)),
         el("td", { class: note(r)[0] }, note(r)[1]),
-        el("td", {}, button("Download", () => download(name, r), { disabled: !!S.busy || r.live, "aria-label": `Download the recording from ${started(r.id)}` }))))))),
+        el("td", {}, el("div", { class: "row choice" },
+          button("Open", () => openRecording(name, r), { disabled: !!S.busy || r.live, "aria-label": `Open the recording from ${started(r.id)}` }),
+          button("Download", () => download(name, r), { disabled: !!S.busy || r.live, "aria-label": `Download the recording from ${started(r.id)}` })))))))),
     list.length > shown.length ? el("div", { class: "row" }, button(`Show all ${list.length}`, () => { K.all = true; draw(); })) : null,
-    p("dim small help", "Downloads are .tar files, in your Downloads folder. The Camera page can also show a report of a recording, or delete it.")];
+    p("dim small help", "Open one to look through it here. Downloads are .tar files with everything in it, for your own tools. The Camera page can also show a report of a recording, or delete it.")];
 };

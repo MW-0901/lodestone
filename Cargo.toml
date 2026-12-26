@@ -5,7 +5,7 @@ members = ["crates/*"]
 default-members = ["crates/common", "crates/lodestar-core", "crates/lodestone", "crates/napa", "crates/nt"]
 
 [workspace.package]
-version = "0.5.0-rc.8"
+version = "0.5.0-rc.9"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -19,6 +19,13 @@ unsafe_op_in_unsafe_fn = "deny"
 
 # Recordings are labeled with a hash of the program, which takes seconds without
 [profile.dev.package.lodestone-common]
+opt-level = 2
+
+# Reads recordings of millions of frames
+[profile.dev.package.lodestar-core]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
 opt-level = 2
 
 # Their tests look at many pictures

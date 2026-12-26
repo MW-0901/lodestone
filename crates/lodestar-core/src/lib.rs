@@ -8,6 +8,7 @@ pub mod control;
 pub mod device;
 pub mod discover;
 pub mod flash;
+pub mod playback;
 pub mod repo;
 pub mod saved;
 pub mod ssh;

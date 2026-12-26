@@ -10,6 +10,7 @@ description = "Settings, field layouts, tracking and timing logic shared by the 
 workspace = true
 
 [dependencies]
+flate2 = "1.1"
 nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: the default parser can be off by one digit, which would change saved

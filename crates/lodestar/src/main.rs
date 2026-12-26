@@ -1,11 +1,14 @@
 //! The Lodestar window. Everything it does to devices is in `lodestar-core`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use lodestar_core::{
-    Result, bench, config, control, device, discover, flash, repo, saved, store::Store,
+    Result, bench, config, control, device, discover, flash,
+    playback::{self, Playback},
+    repo, saved,
+    store::Store,
 };
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Manager, State};
 
 #[derive(Serialize)]
@@ -270,6 +273,71 @@ async fn download_recording(
     saved::download(&store, &device, &id, &downloads(&app)?, &progress).await
 }
 
+/// The recording that's being looked through.
+#[derive(Default)]
+struct Opened(Mutex<Option<Arc<Playback>>>);
+
+impl Opened {
+    fn get(&self) -> Result<Arc<Playback>> {
+        let opened = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        opened.clone().ok_or("No recording is open.".into())
+    }
+
+    fn set(&self, to: Option<Playback>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = to.map(Arc::new);
+    }
+}
+
+#[tauri::command]
+async fn open_recording(
+    app: AppHandle,
+    store: State<'_, Store>,
+    progress: State<'_, saved::Download>,
+    opened: State<'_, Opened>,
+    name: String,
+    id: String,
+) -> Result<playback::Overview> {
+    opened.set(None); // a long one takes a lot of memory
+    let device = store.device(&name)?;
+    let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|e| format!("Can't use {}: {e}", folder.display()))?;
+    let (recording, layout) = saved::open(&store, &device, &id, &folder, &progress).await?;
+    let overview = recording.overview(layout.as_deref());
+    opened.set(Some(recording));
+    Ok(overview)
+}
+
+#[tauri::command]
+fn close_recording(opened: State<Opened>) {
+    opened.set(None);
+}
+
+#[tauri::command(async)]
+fn recording_part(
+    opened: State<Opened>,
+    from: f64,
+    to: f64,
+    slices: usize,
+) -> Result<playback::Part> {
+    Ok(opened.get()?.part(from, to, slices))
+}
+
+#[tauri::command(async)]
+fn recording_now(opened: State<Opened>, t: f64, step: i32) -> Result<playback::Now> {
+    Ok(opened.get()?.now(t, step))
+}
+
+#[tauri::command]
+async fn recording_picture(
+    store: State<'_, Store>,
+    name: String,
+    id: String,
+    file: String,
+) -> Result<tauri::ipc::Response> {
+    let picture = saved::picture(&store, &store.device(&name)?, &id, &file).await?;
+    Ok(tauri::ipc::Response::new(picture))
+}
+
 #[tauri::command]
 fn downloaded(progress: State<saved::Download>) -> u64 {
     progress.bytes()
@@ -375,6 +443,7 @@ fn main() {
         .manage(Shipped::default())
         .manage(Flashing::default())
         .manage(saved::Download::default())
+        .manage(Opened::default())
         .setup(|app| {
             let dir = match std::env::var_os("LODESTAR_DATA") {
                 Some(d) => d.into(),
@@ -415,6 +484,11 @@ fn main() {
             save_logs,
             recordings,
             download_recording,
+            open_recording,
+            close_recording,
+            recording_part,
+            recording_now,
+            recording_picture,
             downloaded,
             stop_download,
             about
