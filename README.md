@@ -27,8 +27,8 @@ Lodestone is in development. Downloads for trying it out go on the
 | Poses over NetworkTables and UDP | Work on the bench; not tried on a robot yet |
 | Pose accuracy | Not measured yet |
 | Lodestar on Linux | Works |
-| Lodestar on Windows | Works, except that it can't flash a Luma yet |
-| Lodestar on macOS (Apple silicon) | It opens, but nobody has used it with a camera yet. It can't flash a Luma yet |
+| Lodestar on Windows | Works |
+| Lodestar on macOS (Apple silicon) | It opens, but nobody has used it with a camera yet |
 
 ## Get started
 

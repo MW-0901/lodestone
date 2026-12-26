@@ -158,6 +158,36 @@ impl Session {
         }
     }
 
+    /// Runs a command and hands over what it prints as it comes. Gives up when nothing has come for
+    /// `patience`, or when `take` fails. The output has no `stdout`.
+    pub async fn stream(
+        &self,
+        command: &str,
+        patience: Duration,
+        mut take: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<Output> {
+        let lost = |e: russh::Error| format!("Lost the connection: {e}");
+        let mut ch = self.handle.channel_open_session().await.map_err(lost)?;
+        ch.exec(true, command).await.map_err(lost)?;
+        ch.eof().await.map_err(lost)?;
+        let (mut err, mut code) = (Vec::new(), None);
+        loop {
+            let next = tokio::time::timeout(patience, ch.wait()).await;
+            match next.map_err(|_| "The device stopped answering.")? {
+                Some(ChannelMsg::Data { data }) => take(&data)?,
+                Some(ChannelMsg::ExtendedData { data, .. }) => err.extend_from_slice(&data),
+                Some(ChannelMsg::ExitStatus { exit_status }) => code = Some(exit_status),
+                Some(_) => {}
+                None => break,
+            }
+        }
+        Ok(Output {
+            code,
+            stdout: String::new(),
+            stderr: String::from_utf8_lossy(&err).into_owned(),
+        })
+    }
+
     pub async fn close(self) {
         let _ = self
             .handle

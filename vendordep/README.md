@@ -101,8 +101,9 @@ public void simulationPeriodic() {
 }
 ```
 
-To see it in AdvantageScope's 3D field, add `/lodestone/front/sim/tags`, the tags in view, and
-`/lodestone/front/sim/camera`.
+To see it in AdvantageScope's 3D field, drag `/lodestone/front/sim/tags` onto your robot's pose as a
+**Vision Target**, which draws a line to each tag in view. `/lodestone/front/sim/camera` is where the
+camera is. Use AdvantageScope 2027: older ones expect WPILib's old field coordinates.
 
 It follows Lodestone's own rules: a tag has to be fully in the picture, within 6 m, and turned no more
 than 75 degrees away. Only tags that fit in one strip of 300 rows count together. Noise grows with

@@ -62,7 +62,7 @@ function flashProgress() {
   return el("div", { class: "form" },
     p("", words, step === "writing" ? " Don't unplug it." : ""),
     el("progress", { max: 1, value: total ? share : null, "aria-label": words }),
-    p("soft small", total ? `${inGB(done)} of ${inGB(total)}` : step === "downloading" ? inGB(done) : "Your computer asks for your password before anything is erased."),
+    p("soft small", total ? `${inGB(done)} of ${inGB(total)}` : step === "downloading" ? inGB(done) : "Your computer asks for permission before anything is erased."),
     button("Stop", () => invoke("stop_flashing")),
     p("dim small", "If you stop while it's writing, the drive won't start until you flash it again."));
 }
@@ -91,7 +91,7 @@ function flashPage() {
   if (S.busy === "flash") return [untested, flashProgress()];
   if (F.finished) return flashDone();
   if (F.now && !F.now.supported) return [
-    el("p", { class: "note" }, "Lodestar can only flash from Linux so far. On this computer, use Raspberry Pi's own programs: ",
+    el("p", { class: "note" }, "Lodestar can't flash from this system. Use Raspberry Pi's own programs: ",
       el("strong", {}, "docs/luma.md"), " on github.com/MW-0901/lodestone has the steps, under Without Lodestar."),
     p("soft", "Once it's flashed and has power, add it here. The username and password are both lodestone."),
     el("div", { class: "row" }, addFlashed())];
@@ -113,7 +113,7 @@ function flashPage() {
       el("label", { class: "pick" }, el("input", { type: "checkbox", id: "own-image", checked: F.own, onchange: () => { F.own = !F.own; draw(); } }),
         el("div", {}, "Use an image file from this computer", p("soft small", "Otherwise Lodestar downloads the one for its own version from GitHub."))),
       F.own ? el("div", { class: "form" }, el("label", {}, "Image file",
-        el("input", { id: "image-file", value: F.form.file, placeholder: "~/Downloads/lodestone.img.xz", spellcheck: "false", oninput: (e) => { F.form.file = e.target.value; document.getElementById("flash-go").disabled = !(F.picked && F.form.file.trim()); } }))) : ""),
+        el("input", { id: "image-file", value: F.form.file, placeholder: "~/Downloads/lodestone-luma.img.xz", spellcheck: "false", oninput: (e) => { F.form.file = e.target.value; document.getElementById("flash-go").disabled = !(F.picked && F.form.file.trim()); } }))) : ""),
     S.confirm === "flash" && F.picked
       ? el("div", { class: "form" }, p("warn", `Everything on ${F.picked.name}${F.picked === LUMA ? "" : ` (${inGB(F.picked.size)})`} will be erased.`),
         el("div", { class: "row" }, button(`Erase ${F.picked.name} and write Lodestone`, flashNow, { class: "go", id: "flash-go", disabled: !ready || !!S.busy }),

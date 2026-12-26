@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "lodestar"
-version = "0.5.0-rc.5"
+version = "0.5.0-rc.6"
 dependencies = [
  "lodestar-core",
  "serde",
@@ -2254,24 +2254,27 @@ dependencies = [
 
 [[package]]
 name = "lodestar-core"
-version = "0.5.0-rc.5"
+version = "0.5.0-rc.6"
 dependencies = [
  "getrandom 0.3.4",
  "gio",
  "lodestone-common",
  "lodestone-nt",
+ "lzma-rust2",
  "mdns-sd",
  "nix",
+ "plist",
  "russh",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lodestone"
-version = "0.5.0-rc.5"
+version = "0.5.0-rc.6"
 dependencies = [
  "flate2",
  "jpeg-encoder",
@@ -2288,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-common"
-version = "0.5.0-rc.5"
+version = "0.5.0-rc.6"
 dependencies = [
  "nalgebra",
  "serde",
@@ -2297,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-napa"
-version = "0.5.0-rc.5"
+version = "0.5.0-rc.6"
 dependencies = [
  "cc",
  "nalgebra",
@@ -2305,7 +2308,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-nt"
-version = "0.5.0-rc.5"
+version = "0.5.0-rc.6"
 dependencies = [
  "libc",
 ]
@@ -2315,6 +2318,15 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+dependencies = [
+ "sha2 0.11.3",
+]
 
 [[package]]
 name = "markup5ever"
@@ -2540,6 +2552,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]

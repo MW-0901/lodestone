@@ -22,11 +22,31 @@ mdns-sd = { version = "0.23.1", default-features = false }
 russh = { version = "0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
 sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "net", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.31", features = ["fs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { version = "0.31", features = ["fs", "socket", "uio"] }
+plist = "1.11"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

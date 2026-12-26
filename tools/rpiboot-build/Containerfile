@@ -1,6 +1,7 @@
-# Builds rpiboot without anything it needs from the computer it runs on.
+# Builds rpiboot for Linux and Windows, without anything it needs from the computer it runs on.
 FROM docker.io/library/alpine:3.22
-RUN apk add --no-cache gcc git linux-headers make musl-dev pkgconf tar xxd
+RUN apk add --no-cache gcc git linux-headers make mingw-w64-gcc musl-dev \
+    pkgconf tar xxd
 
 ARG LIBUSB=1.0.30
 ARG LIBUSB_SHA256=fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf
@@ -9,21 +10,37 @@ RUN wget -qO /tmp/libusb.tar.bz2 \
     && echo "$LIBUSB_SHA256  /tmp/libusb.tar.bz2" | sha256sum -c - \
     && mkdir /libusb && tar -xf /tmp/libusb.tar.bz2 -C /libusb --strip-components 1 \
     && cd /libusb && ./configure -q --prefix=/usr --disable-shared --enable-static --disable-udev \
+    && make -s -j4 install \
+    && make -s distclean \
+    && ./configure -q --host=x86_64-w64-mingw32 --prefix=/windows --disable-shared --enable-static \
     && make -s -j4 install
+
+RUN mkdir /out && wget -qO /out/LICENSE.libwdi \
+        https://raw.githubusercontent.com/pbatard/libwdi/v1.5.1/COPYING-LGPL \
+    && echo "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768  /out/LICENSE.libwdi" | sha256sum -c -
 
 # https://github.com/raspberrypi/usbboot
 ARG USBBOOT=7def881b7caade5044528a886d5d7c84b64d9ec3
+COPY fmemopen.h /
 RUN git init -q /usbboot && cd /usbboot \
     && git fetch -q --depth 1 https://github.com/raspberrypi/usbboot $USBBOOT \
     && git checkout -q FETCH_HEAD \
     && make LDFLAGS="-static -s" CFLAGS=-O2 rpiboot \
     && mkdir -p /out/storage && cp rpiboot /out/ \
+    && rm rpiboot \
+    && PKG_CONFIG_PATH=/windows/lib/pkgconfig make CC=x86_64-w64-mingw32-gcc CC_FOR_BUILD=gcc \
+        CPPFLAGS="-D_POSIX_VERSION=200809L -include /fmemopen.h" CFLAGS=-O2 \
+        LDFLAGS="-static -s" rpiboot \
+    && mv "$(ls rpiboot.exe rpiboot 2>/dev/null | head -1)" /out/rpiboot.exe \
+    && cp win32/redist/wdi-simple.exe /out/ \
     && cp -L mass-storage-gadget64/boot.img mass-storage-gadget64/bootfiles.bin \
         mass-storage-gadget64/config.txt /out/storage/ \
     && cp LICENSE /out/LICENSE.rpiboot && cp LICENSE.firmware /out/ \
     && cp /libusb/COPYING /out/LICENSE.libusb \
     && { echo "rpiboot and its files, from https://github.com/raspberrypi/usbboot"; \
-        echo "at $USBBOOT, unchanged."; \
+        echo "at $USBBOOT, unchanged. rpiboot.exe has an fmemopen of our own."; \
+        echo "wdi-simple.exe, from the same place, installs the USB driver on Windows. It's from"; \
+        echo "https://github.com/pbatard/libwdi"; \
         echo "It has libusb $LIBUSB in it: https://github.com/libusb/libusb"; \
         echo "storage/boot.img is Linux, made with Buildroot. Its source is the mass-storage-gadget64"; \
         echo "branch of https://github.com/raspberrypi/buildroot"; } > /out/README.txt
