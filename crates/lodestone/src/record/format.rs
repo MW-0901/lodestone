@@ -38,7 +38,7 @@ pub const FRAMES: &[(&str, &str)] = &[
     ("unk", "tags dropped for not being in the field layout"),
     (
         "path",
-        "solve result: per_tag | multi | no_single | no_tag_pose | far_multi | uncertain | (empty: no solve)",
+        "solve result: per_tag | multi | known_heading | no_single | no_tag_pose | far_multi | uncertain | (empty: no solve)",
     ),
     (
         "gate",
@@ -69,6 +69,13 @@ pub const FRAMES: &[(&str, &str)] = &[
         "pose_lat_ms",
         "pose latency: capture (mid-exposure) -> measurement sent to the robot; empty if not published",
     ),
+    (
+        "hx",
+        "x from one tag with the robot's own heading taken as known, sent or not (m)",
+    ),
+    ("hy", "y from the same (m)"),
+    ("hth", "the robot's heading that it used (rad)"),
+    ("hdist", "distance to that tag (m)"),
 ];
 
 /// One row per tag found.

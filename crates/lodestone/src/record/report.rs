@@ -151,6 +151,14 @@ impl Words {
     }
 }
 
+struct WithHeading {
+    x: i32,
+    y: i32,
+    theta: i32,
+    distance: i32,
+}
+
+/// One row of `frames`, kept small: a match has 50,000.
 struct Frame {
     t: f64,
     seq: u64,
@@ -184,6 +192,8 @@ struct Frame {
     x: i32,
     y: i32,
     theta: i32,
+    /// From one tag with the robot's own heading.
+    with_heading: Option<WithHeading>,
     std_x: i32,
     distance: i32,
 }
@@ -291,6 +301,10 @@ fn frames(run: &Path, inside: &impl Fn(f64) -> bool, words: &mut Words) -> Vec<F
         "th",
         "sx",
         "dist",
+        "hx",
+        "hy",
+        "hth",
+        "hdist",
     ];
     let mut all = Vec::new();
     rows(run, "frames", columns, |c| {
@@ -326,6 +340,12 @@ fn frames(run: &Path, inside: &impl Fn(f64) -> bool, words: &mut Words) -> Vec<F
             theta: fixed(c[24], 5),
             std_x: fixed(c[25], 4),
             distance: fixed(c[26], 2),
+            with_heading: number(c[27]).is_some().then(|| WithHeading {
+                x: fixed(c[27], 4),
+                y: fixed(c[28], 4),
+                theta: fixed(c[29], 5),
+                distance: fixed(c[30], 2),
+            }),
         });
     });
     all
@@ -607,7 +627,7 @@ pub fn report(run: &Path, window: &Window) -> Result<String, String> {
     let codes = Codes { words, nothing };
     r.poses(&frames, took, with_tags, &codes);
     r.tracker(&frames, &events, took, &codes);
-    r.against_robot(run, &frames);
+    r.against_robot(run, &frames, &codes);
     r.link(&system, &events, start);
     if window.in_match.is_none() {
         r.matches(&system);
@@ -971,7 +991,7 @@ impl Report {
                 percent(held, with_tags)
             );
         }
-        let failed = |k: &&str| !matches!(*k, "per_tag" | "multi");
+        let failed = |k: &&str| !matches!(*k, "per_tag" | "multi" | "known_heading");
         let without = paths.count(failed);
         if with_tags > 0 && without as f64 / with_tags as f64 > 0.15 {
             let why: Vec<_> = paths.0.iter().map(|p| p.0).filter(failed).collect();
@@ -1068,7 +1088,7 @@ impl Report {
         }
     }
 
-    fn against_robot(&mut self, run: &Path, frames: &[Frame]) {
+    fn against_robot(&mut self, run: &Path, frames: &[Frame], codes: &Codes) {
         line!(self, "\n-- Lodestone vs robot fused pose (at capture time)");
         let mut robot: Vec<[f64; 4]> = Vec::new();
         rows(run, "robot", ["server_t", "x", "y", "th"], |c| {
@@ -1078,6 +1098,7 @@ impl Report {
             }
         });
         robot.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        self.with_heading(frames, &robot, codes);
         if robot.is_empty() || !frames.iter().any(|f| f.published) {
             let missing = if robot.is_empty() {
                 "robot poses received"
@@ -1140,6 +1161,50 @@ impl Report {
                 self,
                 "residuals are {p95:.1}x the published std at p95: std devs too small (robot \
                  over-trusts Lodestone)"
+            );
+        }
+    }
+
+    /// One tag's position with the robot's heading taken as known, next to what was sent, by
+    /// distance: is it worth turning on?
+    fn with_heading(&mut self, frames: &[Frame], robot: &[[f64; 4]], codes: &Codes) {
+        // Meters: frames, those with a pose of their own, cm off for both
+        let mut bins: BTreeMap<u8, (usize, usize, Vec<f64>, Vec<f64>)> = BTreeMap::new();
+        let mut sent = 0;
+        for f in frames {
+            let Some(h) = &f.with_heading else { continue };
+            let bin = bins.entry(real(h.distance, 2).min(9.0) as u8).or_default();
+            bin.0 += 1;
+            if codes.words.get(f.path) == "known_heading" {
+                sent += 1;
+            } else if f.published {
+                bin.1 += 1;
+                bin.2
+                    .extend(Offset::of(f, robot).map(|o| o.distance * 100.0));
+            }
+            let pose = [real(h.x, 4), real(h.y, 4), real(h.theta, 5)];
+            bin.3
+                .extend(Offset::at(f, pose, robot).map(|o| o.distance * 100.0));
+        }
+        if bins.is_empty() {
+            return;
+        }
+        line!(
+            self,
+            "one tag, with the robot's heading taken as known (known_heading), {sent} sent:"
+        );
+        let p50 = |v: Vec<f64>| match v.is_empty() {
+            true => "-".into(),
+            false => format!("{:.1} cm", at(&sorted(v), 0.5)),
+        };
+        for (m, (n, own, normal, known)) in bins {
+            line!(
+                self,
+                "  {m}-{}m  n={n:<6} normal pose sent {:3.0}%, p50 {}  with heading p50 {}",
+                m + 1,
+                percent(own, n),
+                p50(normal),
+                p50(known)
             );
         }
     }
@@ -1355,6 +1420,11 @@ struct Offset {
 
 impl Offset {
     fn of(f: &Frame, robot: &[[f64; 4]]) -> Option<Self> {
+        Self::at(f, f.pose(), robot)
+    }
+
+    /// The same for another pose of that frame.
+    fn at(f: &Frame, [x, y, seen_theta]: [f64; 3], robot: &[[f64; 4]]) -> Option<Self> {
         let i = robot.partition_point(|r| r[0] < f.capture);
         let (a, b) = (robot.get(i.checked_sub(1)?)?, robot.get(i)?);
         if f.capture.is_nan() || b[0] - a[0] > 0.1 {
@@ -1363,7 +1433,6 @@ impl Offset {
         let part = (f.capture - a[0]) / (b[0] - a[0]);
         let between = |i: usize| a[i] + part * (b[i] - a[i]);
         let theta = a[3] + part * wrap(b[3] - a[3]);
-        let [x, y, seen_theta] = f.pose();
         let (dx, dy) = (x - between(1), y - between(2));
         let (sin, cos) = theta.sin_cos();
         let or = |v: i32, digits, instead| match v {
@@ -1519,7 +1588,7 @@ mod tests {
         .unwrap();
         let mut frames = String::from(
             "t,ts,seq,lat_ms,skip,strip_y,true_y,state,ndet,tags,clip,unk,path,gate,pub,x,y,th,\
-             sx,dist,nused,proc_ms,cap_us\n",
+             sx,dist,nused,proc_ms,cap_us,hx,hy,hth,hdist\n",
         );
         let mut tags = String::from("seq,tag,side_px,margin,ham,dist,err0,err1,out\n");
         for i in 0..1000 {
@@ -1533,7 +1602,12 @@ mod tests {
             let us = t * 1e6;
             let _ = writeln!(
                 frames,
-                "{t:.6},{t:.6},{i},1.000,0,100,,{result},0.500,{us:.0}"
+                "{t:.6},{t:.6},{i},1.000,0,100,,{result},0.500,{us:.0},{}",
+                if seen {
+                    "4.9500,4.0000,0.00000,1.50"
+                } else {
+                    ",,,"
+                }
             );
             if seen {
                 let _ = writeln!(tags, "{i},7,50.0,90.0,0,1.500,0.1,0.15,used");
@@ -1563,6 +1637,7 @@ mod tests {
             "drops to coasting by cause: no tag detected 100",
             "900 matched: position cm p50 10.0",
             "forward +10.0 cm, left +0.0 cm",
+            "  1-2m  n=900    normal pose sent 100%, p50 10.0 cm  with heading p50 5.0 cm",
             "  Q12: 5 s",
             "  +     1.0s error: {\"error\":\"it broke\"}",
             " * tag 7: single-tag poses biased 10 cm",

@@ -97,6 +97,12 @@ impl PosePredictor {
         self.robot.back().copied()
     }
 
+    /// The heading the robot itself reported for a time, not one carried on from Lodestone's poses.
+    pub fn robot_heading(&self, t: f64) -> Option<f64> {
+        let first = self.robot.front()?;
+        self.robot_at(t).filter(|_| t >= first.0).map(|p| p.theta)
+    }
+
     pub fn set_own(&mut self, t: f64, pose: Pose2d) {
         self.own = Some((t, pose));
     }

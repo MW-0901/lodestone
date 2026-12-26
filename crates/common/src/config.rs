@@ -111,6 +111,7 @@ pub struct Config {
     pub max_single_tag_distance_m: f64,
     pub max_multi_only_distance_m: f64,
     pub max_solve_std_xy_m: f64,
+    pub known_heading: KnownHeading,
     pub std_floor_xy_m: f64,
     pub std_per_m_single: f64,
     pub std_single_tag_per_m2: f64,
@@ -124,6 +125,26 @@ pub struct Config {
     pub gate_confirm: i64,
     pub gate_new_track_confirm: i64,
     pub disabled_tags: BTreeSet<i32>,
+}
+
+/// What to do with the position that one tag gives when the robot's heading is taken as known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KnownHeading {
+    Off,
+    /// Only save it in recordings.
+    Record,
+    /// Send it where it's better than what the tag says alone.
+    Use,
+}
+
+impl KnownHeading {
+    fn from_setting(s: &str) -> Self {
+        match s {
+            "use" => Self::Use,
+            "off" => Self::Off,
+            _ => Self::Record,
+        }
+    }
 }
 
 impl Config {
@@ -159,6 +180,7 @@ impl Config {
             max_single_tag_distance_m: s.max_single_tag_distance_m,
             max_multi_only_distance_m: s.max_multi_only_distance_m,
             max_solve_std_xy_m: s.max_solve_std_xy_m,
+            known_heading: KnownHeading::from_setting(&s.known_heading),
             std_floor_xy_m: s.std_floor_xy_m,
             std_per_m_single: s.std_per_m_single,
             std_single_tag_per_m2: s.std_single_tag_per_m2,
