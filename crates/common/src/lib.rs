@@ -7,6 +7,7 @@
 //! - [`sync`]: whether a camera has what the repository says
 //! - [`field`]: tag layouts and camera projection
 //! - [`gate`]: the temporal outlier gate and the published std devs
+//! - [`recording`]: the files of a recorded run
 //! - [`tracker`]: pose prediction and strip placement
 //! - [`strip_timing`]: which strip a frame was captured at
 
@@ -18,6 +19,7 @@ pub mod field;
 pub mod gate;
 pub mod geometry;
 mod pycompat;
+pub mod recording;
 pub mod settings;
 pub mod sha1;
 pub mod strip_timing;

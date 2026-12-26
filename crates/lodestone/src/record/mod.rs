@@ -5,7 +5,6 @@
 //! its way. `files` does the rest on its own thread.
 mod files;
 mod format;
-mod read;
 pub mod report;
 
 use crate::camera::SENSOR_W;

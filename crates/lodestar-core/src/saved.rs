@@ -2,11 +2,12 @@
 //! Lodestone doesn't start.
 use crate::Result;
 use crate::device::Device;
+use crate::playback::Playback;
 use crate::store::Store;
 use serde::Serialize;
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -180,17 +181,29 @@ pub async fn download(
     if !is_id(id) {
         return Err("There's no such recording.".into());
     }
+    let path = folder.join(format!("lodestone-{}-{id}.tar", file_name(device)));
+    let command = format!("{DATA} tar -C \"$d/sessions\" -cf - {id}");
+    fetch(store, device, &command, &path, progress).await?;
+    Ok(path)
+}
+
+/// Saves what a command prints. The file only gets its name once all of it is there.
+async fn fetch(
+    store: &Store,
+    device: &Device,
+    command: &str,
+    path: &Path,
+    progress: &Download,
+) -> Result<()> {
     progress.bytes.store(0, Ordering::Relaxed);
     progress.stop.store(false, Ordering::Relaxed);
-    let path = folder.join(format!("lodestone-{}-{id}.tar", file_name(device)));
     let part = path.with_extension("tar.part");
     let failed = |e| format!("Can't save {}: {e}", path.display());
 
     let ssh = device.connect(store).await?;
     let mut file = File::create(&part).map_err(failed)?;
-    let command = format!("{DATA} tar -C \"$d/sessions\" -cf - {id}");
     let result = ssh
-        .stream(&command, LIMIT, |data| {
+        .stream(command, LIMIT, |data| {
             if progress.stop.load(Ordering::Relaxed) {
                 return Err("Stopped.".into());
             }
@@ -206,11 +219,66 @@ pub async fn download(
         .and_then(|out| out.ok("Downloading the recording"))
         .and_then(|_| file.sync_all().map_err(failed));
     drop(file);
-    if let Err(e) = result.and_then(|()| fs::rename(&part, &path).map_err(failed)) {
+    let result = result.and_then(|()| fs::rename(&part, path).map_err(failed));
+    if result.is_err() {
         let _ = fs::remove_file(&part);
-        return Err(e);
     }
-    Ok(path)
+    result
+}
+
+/// A recording to look through, with the text of its field layout if Lodestar doesn't have that.
+/// Leaves out the corners of each tag, which are most of it, and the pictures. `folder` is where
+/// it's kept while it's read.
+pub async fn open(
+    store: &Store,
+    device: &Device,
+    id: &str,
+    folder: &Path,
+    progress: &Download,
+) -> Result<(Playback, Option<String>)> {
+    if !is_id(id) {
+        return Err("There's no such recording.".into());
+    }
+    let path = folder.join("opening.tar");
+    let command =
+        format!("{DATA} tar -C \"$d/sessions\" --exclude='dets*' --exclude=snapshots -cf - {id}");
+    fetch(store, device, &command, &path, progress).await?;
+    let file = File::open(&path).map_err(|e| format!("Can't read {}: {e}", path.display()));
+    let read = file.and_then(|f| Playback::read(BufReader::new(f)));
+    let _ = fs::remove_file(&path);
+    let read = read?;
+    let layout = match read.missing_layout() {
+        Some(name) if is_id(name) => {
+            let command = format!("cat \"$HOME/.config/lodestone/layouts/{name}\"");
+            let ssh = device.connect(store).await?;
+            let out = ssh.run(&command, b"", LIMIT).await;
+            ssh.close().await;
+            // Without it, there's still everything but the tags
+            out.and_then(|o| o.ok("Reading the field layout")).ok()
+        }
+        _ => None,
+    };
+    Ok((read, layout))
+}
+
+/// One of a recording's pictures, as a PNG file. `file` is its place in the recording's folder.
+pub async fn picture(store: &Store, device: &Device, id: &str, file: &str) -> Result<Vec<u8>> {
+    let name = file.strip_prefix("snapshots/").filter(|n| is_id(n));
+    let Some(name) = name.filter(|_| is_id(id)) else {
+        return Err("There's no such picture.".into());
+    };
+    let ssh = device.connect(store).await?;
+    let mut data = Vec::new();
+    let command = format!("{DATA} cat \"$d/sessions/{id}/snapshots/{name}\"");
+    let out = ssh
+        .stream(&command, LIMIT, |more| {
+            data.extend_from_slice(more);
+            Ok(())
+        })
+        .await;
+    ssh.close().await;
+    out?.ok("Reading the picture")?;
+    Ok(data)
 }
 
 #[cfg(test)]

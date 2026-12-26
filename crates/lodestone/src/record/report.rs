@@ -1,10 +1,10 @@
 //! A report on a recorded run: speed, tags, poses, agreement with the robot, and what looks
 //! wrong. Meant to be read by whoever wants to know what to improve.
-use super::read::{events, json, rows};
 use crate::serve::recordings;
 use lodestone_common::config::{Config, FIELD_LENGTH_M, FIELD_WIDTH_M};
 use lodestone_common::field::{Layout, resolve_layout};
 use lodestone_common::geometry::{translation, wrap};
+use lodestone_common::recording::{events, json, rows};
 use lodestone_common::settings::{Settings, SettingsStore, expand_user};
 use nalgebra::Vector3;
 use serde_json::{Map, Value};

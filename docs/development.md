@@ -120,7 +120,9 @@ build passes, before the draft is. A published version never changes.
 
 ## Recordings
 
-Lodestar's **Recordings** page lists what a camera has, and downloads it.
+Lodestar's **Recordings** page lists what a camera has. **Open** plays one back: the poses on the
+field, a timeline to scrub and zoom, pictures from the camera, and numbers for the part that shows.
+It leaves out the corners of each tag, so it's quicker than **Download**, which gets everything.
 
 Lodestone saves each run in `~/lodestone-data/sessions/` on the camera. The `README.md` it writes
 there explains every column.
