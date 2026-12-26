@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::config::{Config, FIELD_LENGTH_M, FIELD_WIDTH_M, SENSOR_H, SENSOR_W};
-use crate::geometry::{rigid_inverse, rot_x, rot_z, rotation, transform, translation};
+use crate::geometry::{rigid_inverse, rot_y, rot_z, rotation, transform, translation};
 use crate::pycompat::{parse_float, to_float, to_int, to_str};
 use crate::settings::expand_user;
 
@@ -313,6 +313,9 @@ fn info(format: &'static str, origin: &'static str, field_m: Option<[f64; 2]>) -
 fn parse_wpilib_csv(name: &str, text: &str) -> Result<(Layout, LayoutInfo), LayoutError> {
     let mut rows = csv_rows(text).into_iter().enumerate();
     let header = rows.next().map(|(_, r)| r).unwrap_or_default();
+    // WPILib fixed this column's name when it moved the origin. It was always the pitch.
+    let new = header.iter().any(|h| h == "Y-Rotation");
+    let pitch = if new { "Y-Rotation" } else { "X-Rotation" };
     let mut layout = Layout::default();
     for (i, row) in rows {
         let cell = |column: &str| {
@@ -324,15 +327,20 @@ fn parse_wpilib_csv(name: &str, text: &str) -> Result<(Layout, LayoutInfo), Layo
         let num = |c: &str| cell(c).and_then(|v| parse_float(v).ok_or_else(|| bad(c, v)));
         let id = cell("ID")?;
         let id = tag_id(&Value::from(id.as_str())).ok_or_else(|| bad("ID", id))?;
-        let r = rot_z(num("Z-Rotation")?.to_radians()) * rot_x(num("X-Rotation")?.to_radians());
+        let r = rot_z(num("Z-Rotation")?.to_radians()) * rot_y(num(pitch)?.to_radians());
         let position = Vector3::new(num("X")? * INCH, num("Y")? * INCH, num("Z")? * INCH);
         layout.insert(Tag {
             id,
             field_to_tag: transform(&r, &position),
         });
     }
-    layout.blue_corner_to_center(FIELD_LENGTH_M, FIELD_WIDTH_M);
-    Ok((layout, info("wpilib csv", "blue corner", None)))
+    let origin = if new {
+        "field center"
+    } else {
+        layout.blue_corner_to_center(FIELD_LENGTH_M, FIELD_WIDTH_M);
+        "blue corner"
+    };
+    Ok((layout, info("wpilib csv", origin, None)))
 }
 
 /// Non-empty CSV rows, with optional double quotes around cells.

@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use lodestone_common::config::{Config, HOLD_TIMING, STRIP_H};
+use lodestone_common::config::{Config, FIELD_LENGTH_M, FIELD_WIDTH_M, HOLD_TIMING, STRIP_H};
 use lodestone_common::field::{
     DEFAULT_LAYOUT, Layout, LayoutSource, available_layouts, parse_layout, resolve_layout,
 };
@@ -337,6 +337,24 @@ fn layout_folders_follow_the_settings_file() {
     let store = SettingsStore::new("/srv/a/../robot/settings.json");
     assert_eq!(store.layout_dirs()[0], PathBuf::from("/srv/robot/layouts"));
     assert_eq!(store.layout_dirs().len(), 2);
+}
+
+#[test]
+fn both_kinds_of_wpilib_csv_give_the_same_tags() {
+    // Tag 4 of 2025's field leaned forward by 30 degrees
+    let old = "ID,X,Y,Z,Z-Rotation,X-Rotation\n4,365.2,241.64,73.54,0,30\n";
+    let (length, width) = (FIELD_LENGTH_M / 0.0254, FIELD_WIDTH_M / 0.0254);
+    let (x, y) = (length / 2.0 - 365.2, width / 2.0 - 241.64);
+    let new = format!("ID,X,Y,Z,Z-Rotation,Y-Rotation\n4,{x},{y},73.54,180,30\n");
+    let (old, info) = parse_layout("2025.csv", old).unwrap();
+    assert_eq!(info.origin, "blue corner");
+    let (new, info) = parse_layout("2027.csv", &new).unwrap();
+    assert_eq!(info.origin, "field center");
+    let [old, new] = [old, new].map(|l| l.get(4).unwrap().field_to_tag);
+    assert!((old - new).amax() < 1e-9, "{old} {new}");
+    // It faces red, which is -X, and down
+    assert!((old[(0, 0)] + 30f64.to_radians().cos()).abs() < 1e-9);
+    assert!((old[(2, 0)] + 0.5).abs() < 1e-9);
 }
 
 #[test]

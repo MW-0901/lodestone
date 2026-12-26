@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [main, desktop]
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
