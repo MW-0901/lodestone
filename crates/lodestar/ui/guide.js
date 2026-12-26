@@ -33,7 +33,7 @@ function guideSteps() {
       p("", el("strong", {}, "A Raspberry Pi 5 with an OV9281 camera: "), "it needs Lodestone's camera driver, which you build on it. Setup in Lodestone's docs has the steps. Then add it."),
       buttons(toPage("Flash a Luma", "usb"), toPage("Add over the network", "add", { class: "go" }))]],
     ["Start Lodestone", !!(ok && s.version), () => [
-      p("", "The first start installs Lodestone on the camera, or updates it to match this Lodestar."),
+      p("", "The first start installs Lodestone on the camera. After that, Start asks before updating it."),
       buttons(name ? startStop(name, { class: "go" }) : null)]],
     ["Check the hardware", passed("health") && passed("capture") && passed("latch"), () => [
       p("", "Run Health, Capture speed and Strip timing. Each says what to do if it fails."),

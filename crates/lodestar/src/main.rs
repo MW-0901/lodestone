@@ -4,7 +4,7 @@ use lodestar_core::{
     Result, bench, config, control, device, discover, flash,
     playback::{self, Playback},
     repo, saved,
-    store::Store,
+    store::{Store, Updates},
     update,
 };
 use serde::Serialize;
@@ -63,7 +63,9 @@ impl Shipped {
 struct Status {
     #[serde(flatten)]
     device: device::Status,
-    /// Start installs this Lodestar's version first.
+    /// The version this Lodestar comes with.
+    ours: &'static str,
+    /// Start can install it first.
     installs: bool,
     /// It has a newer version, which stays.
     newer: bool,
@@ -97,6 +99,7 @@ async fn status(
     let installs = !newer && !same;
     Ok(Status {
         device,
+        ours: update::OURS,
         installs,
         newer,
     })
@@ -480,8 +483,37 @@ fn check_update() -> Result<Option<String>> {
     update::check()
 }
 
+/// The newer Lodestar that's downloading, or waiting for this one to close.
 #[derive(Default)]
-struct Updating(flash::Progress);
+struct Updating {
+    progress: flash::Progress,
+    ready: Mutex<Option<update::Ready>>,
+}
+
+/// Unless that version is ready already.
+fn prepare(
+    app: &AppHandle,
+    updating: &Updating,
+    ready: &mut Option<update::Ready>,
+    version: &str,
+) -> Result<()> {
+    if ready.as_ref().is_some_and(|r| r.version == version) {
+        return Ok(());
+    }
+    *ready = None;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    let new = update::prepare(&exe, &folder.join("update"), version, &updating.progress)?;
+    *ready = Some(new);
+    Ok(())
+}
+
+/// Gets it ready for when this Lodestar closes.
+#[tauri::command(async)]
+fn prepare_update(app: AppHandle, updating: State<Updating>, version: String) -> Result<()> {
+    let mut ready = updating.ready.lock().unwrap_or_else(|e| e.into_inner());
+    prepare(&app, &updating, &mut ready, &version)
+}
 
 /// Closes this Lodestar and opens the new one.
 #[tauri::command(async)]
@@ -494,18 +526,62 @@ fn update_lodestar(
     let Ok(_busy) = flashing.busy.try_lock() else {
         return Err("Lodestar is writing to a drive. Update when that's done.".into());
     };
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-    let new = update::update(&exe, &folder.join("update"), &version, &updating.0)?;
-    update::open(&new)?;
+    let mut ready = updating.ready.lock().unwrap_or_else(|e| e.into_inner());
+    prepare(&app, &updating, &mut ready, &version)?;
+    if let Some(new) = ready.take() {
+        update::open(&new.swap()?)?;
+    }
     app.exit(0);
     Ok(())
+}
+
+/// Lodestar is closing: the new one takes its place, for next time.
+fn finish_update(app: &AppHandle) {
+    let (store, updating) = (app.state::<Store>(), app.state::<Updating>());
+    let flashing = app.state::<Flashing>();
+    updating.progress.stop();
+    let mut updates = store.updates();
+    let Ok(_busy) = flashing.busy.try_lock() else {
+        return;
+    };
+    let new = updating
+        .ready
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    if let Some(new) = new.filter(|_| updates.automatic)
+        && let Err(e) = new.swap()
+    {
+        updates.failed = Some(e);
+        let _ = store.set_updates(&updates);
+    }
+}
+
+/// Whether it updates by itself, and what went wrong last time. That's only told once.
+#[tauri::command]
+fn updates(store: State<Store>) -> Result<Updates> {
+    let now = store.updates();
+    if now.failed.is_some() {
+        store.set_updates(&Updates {
+            automatic: now.automatic,
+            failed: None,
+        })?;
+    }
+    Ok(now)
+}
+
+#[tauri::command]
+fn set_automatic_updates(store: State<Store>, automatic: bool) -> Result<()> {
+    store.set_updates(&Updates {
+        automatic,
+        failed: None,
+    })
 }
 
 /// How many bytes of how many it has.
 #[tauri::command]
 fn update_progress(updating: State<Updating>) -> (u64, u64) {
-    let (_, done, total) = updating.0.now();
+    let (_, done, total) = updating.progress.now();
     (done, total)
 }
 
@@ -593,10 +669,18 @@ fn main() {
             downloaded,
             stop_download,
             check_update,
+            prepare_update,
             update_lodestar,
+            updates,
+            set_automatic_updates,
             update_progress,
             about
         ])
-        .run(tauri::generate_context!())
-        .expect("Lodestar couldn't start");
+        .build(tauri::generate_context!())
+        .expect("Lodestar couldn't start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                finish_update(app);
+            }
+        });
 }

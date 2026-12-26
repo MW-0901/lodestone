@@ -139,10 +139,18 @@ function benchStart(name) {
 const BENCH_HELP = "Bench mode is for a loose tag: it follows any tag, whatever its number and wherever you hold it. It ends by itself when Lodestar closes or the robot joins a match.";
 const BENCH_ENDED = { match: "Bench mode ended because the robot is connected to a match system. Lodestone is running normally.",
   alone: "Bench mode ended because the device lost touch with Lodestar. Lodestone is running normally." };
-const start = (name, bench = false) => task(`${name}/start`, async (page) => {
+// A camera that works is only changed when someone says so, such as between matches.
+function start(name, bench = false) {
+  const s = S.status[name];
+  if (!s.installs || !s.version || s.version === s.ours) { startNow(name, bench, true); return; }
+  ask(`Update ${nameFor(name)} first?`,
+    [p("", `It has Lodestone ${s.version}, and this Lodestar comes with ${s.ours}.`), p("soft", "Its settings stay as they are.")],
+    [cancel(), act("Start without updating", () => startNow(name, bench, false), { class: null }), act("Update and start", () => startNow(name, bench, true))]);
+}
+const startNow = (name, bench, install) => task(`${name}/start`, async (page) => {
   try {
     const s = S.status[name];
-    if (s.installs) {
+    if (s.installs && install) {
       S.message[page] = ["soft", s.package ? `Updating ${nameFor(name)} to this Lodestar's version…` : `Installing what ${nameFor(name)} needs. The first time takes a few minutes, and the device has to be online.`];
       draw();
       await invoke("install", { name });
@@ -309,6 +317,8 @@ const PAGES = {
     return [
       p("soft", `Lodestar ${version}, from github.com/MW-0901/lodestone`),
       el("div", { class: "row" }, button(N.looking ? "Looking…" : "Check for updates", () => findUpdate(true), { disabled: N.looking || !!S.busy }), N.said ? p(...N.said) : null),
+      el("label", { class: "check" }, el("input", { id: "automatic", type: "checkbox", checked: N.automatic, onchange: (e) => setAutomatic(e.target.checked) }), "Update automatically"),
+      p("dim small help", "Lodestar downloads new versions by itself, and changes to them when you close it. Turn this off before an event if you don't want anything to change."),
       p("soft", "They come under the GNU General Public License, version 3, with no warranty."),
       p("soft", "Lodestone finds tags with NAPA, by Zachary Wilson: github.com/zwatx/NAPA"),
       el("h2", {}, "Licenses of everything in Lodestar"),
@@ -486,7 +496,7 @@ function testPage() {
 }
 
 // ---- newer versions of Lodestar itself
-const N = { version: null, looking: false, said: null, done: 0, total: 0 };
+const N = { version: null, ready: null, getting: false, automatic: true, looking: false, said: null, done: 0, total: 0 };
 async function findUpdate(asked = false) {
   if (N.looking) return;
   N.looking = true;
@@ -501,26 +511,60 @@ async function findUpdate(asked = false) {
   N.looking = false;
   drawUpdate();
   if (asked) draw();
+  if (N.automatic) getUpdate();
 }
-function drawUpdate() {
-  const going = S.busy === "update";
-  document.getElementById("update").replaceChildren(...!N.version ? [] : [
-    el("span", { class: "soft", role: "status" }, !going ? `Lodestar ${N.version} is out` : N.total ? `Downloading, ${Math.floor(100 * N.done / N.total)}%` : "Updating…"),
-    button("Update and reopen", updateLodestar, { class: "go", disabled: !!S.busy })]);
+// Downloads it in the background. It takes this one's place when Lodestar closes.
+async function getUpdate() {
+  if (!N.version || N.getting || N.ready === N.version) return;
+  const version = N.version;
+  N.getting = true;
+  try {
+    await watchUpdate(() => invoke("prepare_update", { version }));
+    N.ready = version;
+  } catch { /* The button is still there, and says what's wrong */ }
+  N.getting = false;
+  drawUpdate();
 }
-const updateLodestar = () => task("update", async () => {
+async function watchUpdate(work) {
+  N.done = N.total = 0;
   const watch = setInterval(async () => {
     [N.done, N.total] = await invoke("update_progress");
     drawUpdate();
   }, 300);
   try {
-    await invoke("update_lodestar", { version: N.version });
+    drawUpdate();
+    await work();
   } finally {
     clearInterval(watch);
   }
-});
+}
+function drawUpdate() {
+  const going = S.busy === "update", ready = N.automatic && N.ready === N.version;
+  const text = going || N.getting ? (N.total ? `Downloading Lodestar ${N.version}, ${Math.floor(100 * N.done / N.total)}%` : `Getting Lodestar ${N.version} ready…`)
+    : ready ? `Lodestar ${N.version} is ready for next time` : `Lodestar ${N.version} is out`;
+  document.getElementById("update").replaceChildren(...!N.version ? [] : [
+    el("span", { class: "soft", role: "status" }, text),
+    N.getting ? "" : button(ready ? "Reopen now" : "Update and reopen", updateLodestar, { class: ready ? null : "go", disabled: !!S.busy })]);
+}
+const updateLodestar = () => task("update", () => watchUpdate(() => invoke("update_lodestar", { version: N.version })));
+async function setAutomatic(automatic) {
+  try {
+    await invoke("set_automatic_updates", { automatic });
+    N.automatic = automatic;
+    if (automatic) getUpdate();
+  } catch (e) {
+    S.message.about = ["bad", String(e)];
+  }
+  draw();
+}
+async function startUpdates() {
+  const { automatic, failed } = await invoke("updates");
+  N.automatic = automatic;
+  if (failed) { S.message[S.page] = ["warn", `Lodestar couldn't update when it closed. ${failed}`]; draw(); }
+  findUpdate();
+}
 setInterval(() => findUpdate(), 6 * 3600 * 1000);
 
-window.addEventListener("load", () => load().then(() => { draw(); refresh(); look(); startConfig(); findUpdate(); }, (e) => { S.message.devices = ["bad", String(e)]; draw(); }));
+window.addEventListener("load", () => load().then(() => { draw(); refresh(); look(); startConfig(); startUpdates(); }, (e) => { S.message.devices = ["bad", String(e)]; draw(); }));
 setInterval(() => { if (["devices", "page"].includes(S.page) && !document.hidden) refresh(); }, 15000);
 document.addEventListener("visibilitychange", look);

@@ -6,6 +6,7 @@ use crate::device::Device;
 use lodestone_common::config_folder::check_camera_name;
 use russh::keys::ssh_key::{LineEnding, private::Ed25519Keypair};
 use russh::keys::{PrivateKey, load_secret_key};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,24 @@ pub struct Store {
     dir: PathBuf,
     /// Held while the device list changes: cameras are asked for their names at the same time.
     changing: Mutex<()>,
+}
+
+/// How Lodestar updates itself.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Updates {
+    pub automatic: bool,
+    /// What went wrong when it closed last time.
+    pub failed: Option<String>,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self {
+            automatic: true,
+            failed: None,
+        }
+    }
 }
 
 fn io<T>(what: &str, r: std::io::Result<T>) -> Result<T> {
@@ -114,6 +133,19 @@ impl Store {
         let mut all = self.devices()?;
         all.retain(|d| d.name != name);
         self.save_devices(&all)
+    }
+
+    pub fn updates(&self) -> Updates {
+        let text = fs::read(self.dir.join("updates.json")).unwrap_or_default();
+        serde_json::from_slice(&text).unwrap_or_default()
+    }
+
+    pub fn set_updates(&self, updates: &Updates) -> Result<()> {
+        let text = serde_json::to_vec_pretty(updates).map_err(|e| e.to_string())?;
+        let new = self.dir.join("updates.json.new");
+        let done =
+            fs::write(&new, text).and_then(|()| fs::rename(new, self.dir.join("updates.json")));
+        io("save how Lodestar updates", done)
     }
 
     /// The repository that has the settings of all cameras.
@@ -237,6 +269,21 @@ mod tests {
                 .permissions();
             assert_eq!(m.mode() & 0o777, 0o600);
         }
+        fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn updates_by_itself_unless_told_not_to() {
+        let s = temp("updates");
+        assert!(s.updates().automatic);
+        let off = Updates {
+            automatic: false,
+            failed: Some("x".into()),
+        };
+        s.set_updates(&off).unwrap();
+        assert_eq!(s.updates(), off);
+        fs::write(s.dir.join("updates.json"), "{\"auto").unwrap();
+        assert_eq!(s.updates(), Updates::default());
         fs::remove_dir_all(&s.dir).unwrap();
     }
 
