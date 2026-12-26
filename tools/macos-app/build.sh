@@ -1,10 +1,11 @@
 #!/bin/sh
 # Makes target/macos/Lodestar.app on a Mac. It has only the free local signature, so macOS asks
 # before it opens a copy from a browser.
-# Usage: tools/macos-app/build.sh LODESTAR [LODESTONE_AARCH64]
+# Usage: tools/macos-app/build.sh LODESTAR [LODESTONE_AARCH64 [RPIBOOT_FOLDER]]
 set -eu
 lodestar=$(realpath "$1")
 lodestone=${2:+$(realpath "$2")}
+rpiboot=${3:+$(realpath "$3")}
 cd "$(dirname "$0")/../.."
 version=$(tools/ci/version.sh)
 app=target/macos/Lodestar.app
@@ -12,6 +13,7 @@ app=target/macos/Lodestar.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" target/macos/lodestar.iconset
 install -m 755 "$lodestar" "$app/Contents/MacOS/lodestar"
 [ -z "$lodestone" ] || install -m 644 "$lodestone" "$app/Contents/Resources/lodestone-aarch64"
+[ -z "$rpiboot" ] || cp -R "$rpiboot" "$app/Contents/Resources/rpiboot"
 
 for size in 16 32 128 256; do
     for scale in 1 2; do

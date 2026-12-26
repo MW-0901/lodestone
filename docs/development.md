@@ -117,6 +117,8 @@ A version like `0.5.0-rc.1` becomes a pre-release.
 
 ## Recordings
 
+Lodestar's **Recordings** page lists what a camera has, and downloads it.
+
 Lodestone saves each run in `~/lodestone-data/sessions/` on the camera. The `README.md` it writes
 there explains every column.
 

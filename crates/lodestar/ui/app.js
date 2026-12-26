@@ -22,8 +22,8 @@ const NAV = [
     ["guide", "Setup guide", "M3 14V2L13 5L3 8"],
     ["page", "Camera page", "M1 3H15V13H1ZM1 6H15M3 4.5H3.1", 1],
     ["software", "Software", "M8 2V10M5 7L8 10L11 7M2 13H14", 1],
-    ["recordings", "Recordings", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"],
-    ["logs", "Logs", "M3 2H13V14H3ZM5.5 5H10.5M5.5 8H10.5M5.5 11H8.5"]]],
+    ["recordings", "Recordings", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8", 1],
+    ["logs", "Logs", "M3 2H13V14H3ZM5.5 5H10.5M5.5 8H10.5M5.5 11H8.5", 1]]],
 ];
 const HELP = {
   devices: "The Lodestone devices you've added, and others found on your network.",
@@ -42,8 +42,8 @@ const HELP = {
   guide: "Will walk you through setting up a new device.",
   page: "The page this camera hosts itself: live view, calibration and tuning.",
   software: "The Lodestone program on this device.",
-  recordings: "Will download sessions saved on this device.",
-  logs: "Will show what this device has been doing.",
+  recordings: "Every run of Lodestone that this device has kept.",
+  logs: "What this device has been doing. This works even if Lodestone doesn't start.",
 };
 const TESTS = {
   health: { steps: ["Nothing to set up. Press Run."] },

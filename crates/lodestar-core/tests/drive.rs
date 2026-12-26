@@ -21,7 +21,7 @@ fn flashes_a_drive() {
             Some(Path::new(&image)),
             &flash::Target::Drive(drive),
             &flash::Progress::default(),
-            flash::open_with_udisks,
+            flash::open,
         )
     };
     let other = flash::Drive {

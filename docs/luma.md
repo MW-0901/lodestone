@@ -8,14 +8,16 @@ when the camera gets power. Wi-Fi and Bluetooth are off.
 
 ## Flash it
 
-**Everything on the camera is erased**, so back up its settings and calibration first. This needs
-Lodestar on Linux.
+**Everything on the camera is erased**, so back up its settings and calibration first. This works from
+Lodestar on Windows, Linux and macOS, with nothing else to install.
 
 1. Unplug the Luma's power, including Ethernet if it's powered that way.
 2. Connect your computer to the Luma's USB-C flash port.
 3. In Lodestar, open **Flash a Luma**. The Luma shows up by itself.
-4. Press **Flash…**, then **Erase the Luma and write Lodestone**. Your computer asks for your password,
-   maybe twice: to start the Luma's storage, and to write to it.
+4. Press **Flash…**, then **Erase the Luma and write Lodestone**. Your computer asks for permission,
+   maybe twice: to talk to the Luma, and to write to it. On Windows, the first time also installs
+   Raspberry Pi's USB driver.
+   If Windows offers to format a drive, cancel that.
 5. When Lodestar says it's done, unplug USB-C and power the Luma.
 
 Lodestar downloads the image for its own version from GitHub, about 0.8 GB, and keeps it for the next

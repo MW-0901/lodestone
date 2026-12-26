@@ -21,7 +21,14 @@ package lodestone.lib;
  * meaning: twice as large follows the cameras twice as fast.
  */
 final class StdDevs {
-  /** How long a camera's error stays alike, in seconds. A guess, not measured yet. */
+  /**
+   * How long a camera's error stays alike, in seconds. A guess for a robot that drives.
+   *
+   * <p>With the robot and the tag still, nearly all of the noise is new in every picture: 212,000
+   * poses of a tag 1.5 m away came to 0.002 s. But Lodestone's standard deviations also cover errors
+   * of the lens calibration, the mount and the field, which stay alike until the robot has moved a
+   * bit. Those don't show in a still recording, so using 0.002 s would trust the camera too much.
+   */
   static final double CORRELATION = 0.05;
 
   /**

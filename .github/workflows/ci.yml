@@ -203,9 +203,11 @@ jobs:
         with:
           name: lodestone-aarch64
           path: built
+      - name: Build rpiboot
+        run: tools/rpiboot-build/macos.sh
       - name: Make the app
         run: |
-          tools/macos-app/build.sh target/release/lodestar built/lodestone
+          tools/macos-app/build.sh target/release/lodestar built/lodestone target/rpiboot
           ditto -c -k --keepParent target/macos/Lodestar.app target/macos/Lodestar.app.zip
       - name: Open it
         run: tools/macos-app/check.sh

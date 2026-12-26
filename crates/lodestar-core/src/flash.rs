@@ -18,21 +18,42 @@ const RELEASES: &str = "https://github.com/MW-0901/lodestone/releases/download";
 const BLOCK: usize = 4 << 20;
 /// How much may be waiting in memory, so that the progress is what's really on the drive.
 const SYNC_EVERY: u64 = 64 << 20;
+const SECTOR: u64 = 512;
 const STOPPED: &str = "Stopped.";
+
+#[cfg_attr(target_os = "linux", path = "flash/linux.rs")]
+#[cfg_attr(target_os = "macos", path = "flash/macos.rs")]
+#[cfg_attr(windows, path = "flash/windows.rs")]
+// Windows and macOS have no other way to open a drive
+#[cfg_attr(not(target_os = "linux"), allow(unsafe_code))]
+mod system;
+#[cfg(windows)]
+pub use system::help;
+#[cfg(any(not(target_os = "linux"), feature = "udisks"))]
+pub use system::open;
+
+/// A program that doesn't open a black window on Windows.
+fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg_attr(not(windows), expect(unused_mut))]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+    c
+}
 
 // ---- drives
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Drive {
-    /// What Linux calls it, such as `sda`.
+    /// What the system calls it, such as `sda`, `disk4` or `PhysicalDrive2`.
     pub id: String,
-    /// Different every time something is plugged in, so that `sda` can't turn into another drive.
+    /// Tells drives apart that get the same `id`, one after the other.
     pub seq: u64,
     pub name: String,
     pub size: u64,
     /// It says it's a Raspberry Pi's own storage, through rpiboot.
     pub pi: bool,
-    /// Partitions the desktop has opened, which have to be closed first.
+    /// Partitions the Linux desktop has opened, which have to be closed first.
     #[serde(default)]
     pub open: Vec<String>,
 }
@@ -51,6 +72,11 @@ fn text(path: impl AsRef<Path>) -> String {
     text.trim().into()
 }
 
+/// USB drives and SD cards that nothing on this computer depends on.
+pub fn drives() -> Drives {
+    system::drives()
+}
+
 fn names(dir: impl AsRef<Path>) -> Vec<String> {
     let entries = fs::read_dir(dir).into_iter().flatten().flatten();
     let mut all: Vec<_> = entries
@@ -58,89 +84,6 @@ fn names(dir: impl AsRef<Path>) -> Vec<String> {
         .collect();
     all.sort();
     all
-}
-
-/// USB drives and SD cards that nothing on this computer depends on.
-pub fn drives() -> Drives {
-    drives_in(Path::new("/"))
-}
-
-fn drives_in(root: &Path) -> Drives {
-    let usb = root.join("sys/bus/usb/devices");
-    let is = |d: &String, file, value| text(usb.join(d).join(file)) == value;
-    let waiting = |d: &String| is(d, "idVendor", "0a5c") && is(d, "idProduct", "2712");
-    let blocks = names(root.join("sys/block"));
-    Drives {
-        supported: cfg!(target_os = "linux"),
-        drives: blocks.iter().filter_map(|id| drive(root, id)).collect(),
-        waiting: names(&usb).iter().any(waiting),
-    }
-}
-
-fn drive(root: &Path, id: &str) -> Option<Drive> {
-    let dir = fs::canonicalize(root.join("sys/block").join(id)).ok()?;
-    let inside = dir.strip_prefix(fs::canonicalize(root).ok()?).ok()?;
-    let usb = inside
-        .iter()
-        .any(|c| c.to_string_lossy().starts_with("usb"));
-    let card = text(dir.join("device/type")) == "SD";
-    let size = text(dir.join("size")).parse::<u64>().ok()? * 512;
-    if !(usb || card) || size == 0 || text(dir.join("ro")) == "1" {
-        return None;
-    }
-
-    let mut parts = vec![id.to_string()];
-    let children = names(&dir).into_iter();
-    parts.extend(children.filter(|n| dir.join(n).join("partition").exists()));
-    let mounts = text(root.join("proc/self/mountinfo"));
-    let swaps = text(root.join("proc/swaps"));
-    let mut open = Vec::new();
-    for part in &parts {
-        let at = if part == id {
-            dir.clone()
-        } else {
-            dir.join(part)
-        };
-        let path = format!("/dev/{part}");
-        let swap = |l: &str| l.split_whitespace().next() == Some(path.as_str());
-        // Encrypted, or part of a bigger volume
-        if !names(at.join("holders")).is_empty() || swaps.lines().any(swap) {
-            return None;
-        }
-        let number = text(at.join("dev"));
-        for line in mounts.lines() {
-            let mut fields = line.split(' ');
-            let (dev, folder) = (fields.nth(2)?, fields.nth(1)?);
-            // Btrfs has numbers of its own, so look at the name as well
-            let source = line.split(" - ").nth(1).and_then(|r| r.split(' ').nth(1));
-            if dev != number && source != Some(path.as_str()) {
-                continue;
-            }
-            // Desktops open drives here by themselves. Anywhere else, someone needs it.
-            if !["/run/media/", "/media/"]
-                .iter()
-                .any(|d| folder.starts_with(d))
-            {
-                return None;
-            }
-            if !open.contains(part) {
-                open.push(part.clone());
-            }
-        }
-    }
-
-    let field = |f| text(dir.join("device").join(f));
-    let (vendor, model) = (field("vendor"), field("model"));
-    let name = [vendor.as_str(), model.as_str(), field("name").as_str()].join(" ");
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    Some(Drive {
-        id: id.into(),
-        seq: text(dir.join("diskseq")).parse().ok()?,
-        pi: vendor.starts_with("mmcblk") || name.contains("Raspberry Pi"),
-        name: if name.is_empty() { id.into() } else { name },
-        size,
-        open,
-    })
 }
 
 /// The drive as it is now, if it's still the one that was picked.
@@ -230,7 +173,7 @@ fn hash_file(path: &Path, progress: &Progress) -> Result<String> {
 }
 
 fn curl(args: &[&str]) -> Command {
-    let mut c = Command::new("curl");
+    let mut c = quiet("curl");
     c.args(["-fsSL", "--proto", "=https", "--connect-timeout", "15"]);
     c.args(args).stdin(Stdio::null());
     c
@@ -331,18 +274,51 @@ fn download(dir: &Path, version: &str, progress: &Progress) -> Result<PathBuf> {
 
 /// An `.img`, or an `.img.xz` that's unpacked while it's read.
 struct Image {
-    from: Box<dyn Read + Send>,
+    from: Box<dyn Read>,
     size: u64,
-    xz: Option<Child>,
 }
 
-impl Drop for Image {
-    fn drop(&mut self) {
-        if let Some(xz) = &mut self.xz {
-            let _ = xz.kill();
-            let _ = xz.wait();
-        }
+/// How big an .xz is once it's unpacked, from the list of blocks at its end.
+fn unpacked_size(file: &mut File) -> std::io::Result<Option<u64>> {
+    let end = file.seek(SeekFrom::End(0))?;
+    let mut footer = [0; 12];
+    if end < 32 {
+        return Ok(None);
     }
+    file.seek(SeekFrom::Start(end - 12))?;
+    file.read_exact(&mut footer)?;
+    let words = u32::from_le_bytes([footer[4], footer[5], footer[6], footer[7]]);
+    let length = (u64::from(words) + 1) * 4;
+    // Every block takes a few bytes here, so even the biggest image has a short list
+    if &footer[10..] != b"YZ" || length + 24 > end || length > 1 << 24 {
+        return Ok(None);
+    }
+    let mut index = vec![0; length as usize];
+    file.seek(SeekFrom::Start(end - 12 - length))?;
+    file.read_exact(&mut index)?;
+    let mut at = index.iter();
+    let mut number = || {
+        let mut n = 0u64;
+        for shift in (0..63).step_by(7) {
+            let byte = *at.next()?;
+            n |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return Some(n);
+            }
+        }
+        None
+    };
+    let total = || {
+        // It starts with a zero
+        let 0 = number()? else { return None };
+        let blocks = number()?;
+        (0..blocks).try_fold(0u64, |sum, _| {
+            number()?;
+            sum.checked_add(number()?)
+        })
+    };
+    let mut total = total;
+    Ok(total())
 }
 
 impl Image {
@@ -353,35 +329,17 @@ impl Image {
         let mut start = [0; 512];
         let n = fill(&mut file, &mut start).map_err(read)?;
         if start.starts_with(b"\xfd7zXZ\0") {
-            let run = |e| format!("Can't run xz, which unpacks the image: {e}");
-            let list = Command::new("xz")
-                .args(["--robot", "-l", "--"])
-                .arg(path)
-                .output()
-                .map_err(run)?;
-            let list = String::from_utf8_lossy(&list.stdout).into_owned();
-            let total = list.lines().find(|l| l.starts_with("totals\t"));
-            let size = total.and_then(|l| l.split('\t').nth(4)?.parse().ok());
-            let mut xz = Command::new("xz")
-                .args(["-dcqT0", "--"])
-                .arg(path)
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(run)?;
-            let out = xz.stdout.take().ok_or_else(not_one)?;
-            let mut from = BufReader::with_capacity(BLOCK, out);
+            let size = unpacked_size(&mut file).map_err(read)?;
+            file.seek(SeekFrom::Start(0)).map_err(read)?;
+            let unpack = lzma_rust2::XzReader::new(BufReader::with_capacity(1 << 20, file), true);
+            let mut from = BufReader::with_capacity(BLOCK, unpack);
             let disk = is_disk(from.fill_buf().map_err(read)?);
-            let image = Self {
-                from: Box::new(from),
-                size: size.unwrap_or(0),
-                xz: Some(xz),
-            };
-            return if disk && image.size > 0 {
-                Ok(image)
-            } else {
-                Err(not_one())
+            return match size {
+                Some(size) if disk && size > 0 => Ok(Self {
+                    from: Box::new(from),
+                    size,
+                }),
+                _ => Err(not_one()),
             };
         }
         if n < 512 || !is_disk(&start) {
@@ -392,7 +350,6 @@ impl Image {
         Ok(Self {
             from: Box::new(file),
             size,
-            xz: None,
         })
     }
 }
@@ -404,23 +361,14 @@ fn is_disk(start: &[u8]) -> bool {
 
 // ---- the Luma's storage
 
-/// Starts the Luma's storage with rpiboot, which needs an administrator to talk to it over USB, and
-/// waits for it to show up. `folder` has the program and the files it sends.
+/// Starts the Luma's storage with rpiboot, and waits for it to show up. `folder` has the program and the files it sends.
 fn connect(folder: &Path, progress: &Progress) -> Result<Drive> {
     let before = drives();
     if !before.waiting {
         return Err("The Luma isn't connected in flash mode. Unplug its power and Ethernet, then connect its USB-C flash port again.".into());
     }
     progress.set(Step::Connecting, 0, 0);
-    let mut child = Command::new("pkexec")
-        .arg(folder.join("rpiboot"))
-        .arg("-d")
-        .arg(folder.join("storage"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("Can't ask for an administrator's password (pkexec): {e}"))?;
+    let mut child = system::start_rpiboot(folder)?;
     let result = new_drive(&before, &mut child, progress);
     let _ = child.kill();
     // It may be waiting for a password still, and isn't ours to stop once it has one
@@ -471,20 +419,27 @@ fn gb(bytes: u64) -> String {
 }
 
 /// Writes the image, then reads it back from the drive itself.
-fn write(image: &mut Image, drive: &mut File, progress: &Progress) -> Result<()> {
+///
+/// The start goes last: it says where the partitions are, so a drive that was only half written
+/// doesn't start, and Windows leaves it alone until it's done.
+fn write(image: &mut Image, drive: &mut File, room: u64, progress: &Progress) -> Result<()> {
     let failed = |e| format!("Writing stopped: {e}. Check the cable, and start again.");
-    let room = drive.seek(SeekFrom::End(0)).map_err(failed)?;
     if room < image.size {
         let (room, size) = (gb(room), gb(image.size));
         return Err(format!(
             "The drive is too small: {room}, and the image needs {size}."
         ));
     }
-    drive.seek(SeekFrom::Start(0)).map_err(failed)?;
     let total = image.size;
+    if !total.is_multiple_of(SECTOR) {
+        return Err("The image is damaged: it isn't whole. Get it again.".into());
+    }
+    progress.go_on()?;
+    drive.seek(SeekFrom::Start(0)).map_err(failed)?;
     let mut buffer = vec![0; BLOCK];
     let mut hash = Sha256::new();
     let mut done = 0;
+    let mut start = Vec::new();
     progress.set(Step::Writing, 0, total);
     loop {
         progress.go_on()?;
@@ -493,20 +448,30 @@ fn write(image: &mut Image, drive: &mut File, progress: &Progress) -> Result<()>
         if n == 0 {
             break;
         }
+        if done + n as u64 > total {
+            return Err("The image is damaged: it's too long. Get it again.".into());
+        }
         hash.update(&buffer[..n]);
+        if done == 0 {
+            start = buffer[..n].to_vec();
+            buffer[..n].fill(0);
+        }
         drive.write_all(&buffer[..n]).map_err(failed)?;
         done += n as u64;
         if done.is_multiple_of(SYNC_EVERY) {
-            drive.sync_data().map_err(failed)?;
+            system::sync(drive).map_err(failed)?;
             progress.set(Step::Writing, done, total);
         }
     }
     if done != total {
         return Err("The image is damaged: it ended early. Get it again.".into());
     }
-    drive.sync_all().map_err(failed)?;
+    system::sync(drive).map_err(failed)?;
+    drive.seek(SeekFrom::Start(0)).map_err(failed)?;
+    drive.write_all(&start).map_err(failed)?;
+    system::sync(drive).map_err(failed)?;
 
-    forget(drive);
+    system::forget(drive);
     drive.seek(SeekFrom::Start(0)).map_err(failed)?;
     let mut back = Sha256::new();
     let mut left = total;
@@ -526,19 +491,6 @@ fn write(image: &mut Image, drive: &mut File, progress: &Progress) -> Result<()>
         return Err("What's on the drive isn't what was written. Start again, with another cable if you have one.".into());
     }
     Ok(())
-}
-
-/// Drops the copy of the drive that Linux keeps in memory, or checking would only read that.
-fn forget(drive: &File) {
-    #[cfg(target_os = "linux")]
-    let _ = nix::fcntl::posix_fadvise(
-        drive,
-        0,
-        0,
-        nix::fcntl::PosixFadviseAdvice::POSIX_FADV_DONTNEED,
-    );
-    #[cfg(not(target_os = "linux"))]
-    let _ = drive;
 }
 
 pub enum Target<'a> {
@@ -586,143 +538,23 @@ pub fn flash(
         let mut drive = open(&still_there(picked)?)?;
         still_there(picked)?;
         progress.go_on()?;
-        write(&mut image, &mut drive, progress)
+        write(&mut image, &mut drive, picked.size, progress)
     };
     let result = work();
     progress.set(Step::Idle, 0, 0);
     result
 }
 
-/// Not built for this system yet, and `Drives::supported` says so.
-#[cfg(not(target_os = "linux"))]
-pub fn open_with_udisks(_: &Drive) -> Result<File> {
-    Err("Lodestar can only write to drives on Linux so far.".into())
-}
-
-/// Asks UDisks for the drive, which asks for an administrator's password. Lodestar itself never
-/// runs as root.
-#[cfg(all(target_os = "linux", feature = "udisks"))]
-pub fn open_with_udisks(drive: &Drive) -> Result<File> {
-    use gio::glib::{Variant, VariantTy, variant::ToVariant};
-    use gio::prelude::*;
-    use std::collections::HashMap;
-
-    let bus = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE)
-        .map_err(|e| format!("Can't reach the system's drive service: {e}"))?;
-    let call = |id: &str, interface: &str, method: &str, args: Variant, reply: &str| {
-        let result = bus.call_with_unix_fd_list_sync(
-            Some("org.freedesktop.UDisks2"),
-            &format!("/org/freedesktop/UDisks2/block_devices/{id}"),
-            &format!("org.freedesktop.UDisks2.{interface}"),
-            method,
-            Some(&args),
-            VariantTy::new(reply).ok(),
-            gio::DBusCallFlags::ALLOW_INTERACTIVE_AUTHORIZATION,
-            i32::MAX,
-            gio::UnixFDList::NONE,
-            gio::Cancellable::NONE,
-        );
-        result.map_err(|e| {
-            let said = e.message();
-            if said.contains("NotAuthorized") {
-                "Writing to a drive needs an administrator's password.".to_string()
-            } else {
-                format!("Can't open {}: {said}", drive.name)
-            }
-        })
-    };
-    let none = HashMap::<String, Variant>::new();
-    for part in &drive.open {
-        call(part, "Filesystem", "Unmount", (&none,).to_variant(), "()")?;
-    }
-    // Refused if anything else on this computer is using it
-    let alone = HashMap::from([("flags".to_string(), nix::libc::O_EXCL.to_variant())]);
-    let args = ("rw", alone).to_variant();
-    let (_, files) = call(&drive.id, "Block", "OpenDevice", args, "(h)")?;
-    let file = files.and_then(|f| f.get(0).ok());
-    file.map(File::from)
-        .ok_or_else(|| format!("Can't open {}.", drive.name))
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn folder(name: &str) -> PathBuf {
+    pub fn folder(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("lodestar-flash-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    #[cfg(target_os = "linux")]
-    fn put(root: &Path, files: &[(&str, &str)]) {
-        for (path, content) in files {
-            let path = root.join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, content).unwrap();
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    fn disk(root: &Path, at: &str, id: &str, number: &str) {
-        let d = format!("sys/devices/{at}/{id}");
-        put(
-            root,
-            &[
-                (&format!("{d}/size"), "125000000\n"),
-                (&format!("{d}/diskseq"), "7\n"),
-                (&format!("{d}/dev"), &format!("{number}:0\n")),
-                (&format!("{d}/{id}1/partition"), "1\n"),
-                (&format!("{d}/{id}1/dev"), &format!("{number}:1\n")),
-            ],
-        );
-        fs::create_dir_all(root.join("sys/block")).unwrap();
-        std::os::unix::fs::symlink(root.join(&d), root.join("sys/block").join(id)).unwrap();
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn only_offers_drives_nothing_needs() {
-        let root = folder("drives");
-        disk(&root, "pci/ata1", "sda", "1"); // built in
-        disk(&root, "pci/usb1/1-1", "sdb", "2"); // the Luma
-        disk(&root, "pci/usb1/1-2", "sdc", "3"); // the system is on it
-        disk(&root, "pci/usb1/1-3", "sdd", "4"); // opened by the desktop
-        disk(&root, "pci/usb1/1-4", "sde", "5"); // encrypted
-        disk(&root, "pci/usb1/1-5", "sdf", "6"); // btrfs, with a number of its own
-        disk(&root, "pci/usb1/1-6", "sdg", "8"); // swap
-        put(
-            &root,
-            &[
-                ("sys/devices/pci/usb1/1-1/sdb/device/vendor", "mmcblk0 \n"),
-                (
-                    "sys/devices/pci/usb1/1-1/sdb/device/model",
-                    "Raspberry Pi mul\n",
-                ),
-                ("sys/devices/pci/usb1/1-4/sde/sde1/holders/dm-0", ""),
-                ("sys/bus/usb/devices/1-9/idVendor", "0a5c\n"),
-                ("sys/bus/usb/devices/1-9/idProduct", "2712\n"),
-                (
-                    "proc/self/mountinfo",
-                    "1 0 3:1 / / rw - ext4 /dev/sdc1 rw\n\
-                     2 1 4:1 / /run/media/me/STICK rw shared:1 - vfat /dev/sdd1 rw\n\
-                     3 1 0:44 /@home /home rw - btrfs /dev/sdf1 rw\n",
-                ),
-                ("proc/swaps", "Filename Type\n/dev/sdg1 partition 1 0 -2\n"),
-            ],
-        );
-        let found = drives_in(&root);
-        assert!(found.waiting);
-        let ids: Vec<_> = found.drives.iter().map(|d| d.id.as_str()).collect();
-        assert_eq!(ids, ["sdb", "sdd"]);
-        let luma = &found.drives[0];
-        assert_eq!((luma.pi, luma.size), (true, 64_000_000_000));
-        assert_eq!(luma.name, "mmcblk0 Raspberry Pi mul");
-        assert!(luma.open.is_empty() && !found.drives[1].pi);
-        assert_eq!(found.drives[1].open, ["sdd1"]);
-        fs::remove_dir_all(root).unwrap();
     }
 
     fn picture(size: usize) -> Vec<u8> {
@@ -750,7 +582,13 @@ mod tests {
             let mut drive = stand_in(&target, image.len() + 4096);
             let mut from = Image::open(&dir.join(name)).unwrap();
             assert_eq!(from.size, image.len() as u64);
-            write(&mut from, &mut drive, &Progress::default()).unwrap();
+            write(
+                &mut from,
+                &mut drive,
+                image.len() as u64 + 4096,
+                &Progress::default(),
+            )
+            .unwrap();
             let after = fs::read(&target).unwrap();
             assert!(after[..image.len()] == image && after[image.len()..] == [0xee; 4096]);
         }
@@ -766,7 +604,7 @@ mod tests {
 
         let mut small = stand_in(&target, 4096);
         let mut image = Image::open(&plain).unwrap();
-        let said = write(&mut image, &mut small, &Progress::default()).unwrap_err();
+        let said = write(&mut image, &mut small, 4096, &Progress::default()).unwrap_err();
         assert!(said.contains("too small"), "{said}");
         assert_eq!(fs::read(&target).unwrap(), [0xee; 4096]);
 
@@ -775,7 +613,7 @@ mod tests {
         progress.stop();
         let mut image = Image::open(&plain).unwrap();
         assert_eq!(
-            write(&mut image, &mut drive, &progress).unwrap_err(),
+            write(&mut image, &mut drive, 8192, &progress).unwrap_err(),
             STOPPED
         );
         assert_eq!(fs::read(&target).unwrap(), [0xee; 8192]);

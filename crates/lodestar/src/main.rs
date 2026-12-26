@@ -1,6 +1,8 @@
 //! The Lodestar window. Everything it does to devices is in `lodestar-core`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use lodestar_core::{Result, bench, config, control, device, discover, flash, repo, store::Store};
+use lodestar_core::{
+    Result, bench, config, control, device, discover, flash, repo, saved, store::Store,
+};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -232,6 +234,52 @@ async fn start_branch(store: State<'_, Store>, device: String, branch: String) -
     config::start_branch(&store, &device, &branch).await
 }
 
+/// Where people look for what they've saved.
+fn downloads(app: &AppHandle) -> Result<PathBuf> {
+    let path = app.path();
+    let folder = path.download_dir().or_else(|_| path.home_dir());
+    folder.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn logs(store: State<'_, Store>, name: String) -> Result<Vec<saved::Log>> {
+    saved::logs(&store, &store.device(&name)?).await
+}
+
+#[tauri::command]
+async fn save_logs(app: AppHandle, store: State<'_, Store>, name: String) -> Result<PathBuf> {
+    let device = store.device(&name)?;
+    let logs = saved::logs(&store, &device).await?;
+    saved::save_logs(&downloads(&app)?, &device, &logs)
+}
+
+#[tauri::command]
+async fn recordings(store: State<'_, Store>, name: String) -> Result<Vec<saved::Recording>> {
+    saved::recordings(&store, &store.device(&name)?).await
+}
+
+#[tauri::command]
+async fn download_recording(
+    app: AppHandle,
+    store: State<'_, Store>,
+    progress: State<'_, saved::Download>,
+    name: String,
+    id: String,
+) -> Result<PathBuf> {
+    let device = store.device(&name)?;
+    saved::download(&store, &device, &id, &downloads(&app)?, &progress).await
+}
+
+#[tauri::command]
+fn downloaded(progress: State<saved::Download>) -> u64 {
+    progress.bytes()
+}
+
+#[tauri::command]
+fn stop_download(progress: State<saved::Download>) {
+    progress.stop();
+}
+
 /// What's happening on the **Flash a Luma** page.
 #[derive(Default)]
 struct Flashing {
@@ -277,7 +325,7 @@ fn flash_drive(
         Some(d) => flash::Target::Drive(d),
         None => {
             rpiboot = shipped_path(&app, "rpiboot", "LODESTAR_RPIBOOT")?;
-            if !rpiboot.join("rpiboot").exists() {
+            if !rpiboot.join("storage").exists() {
                 let path = rpiboot.display();
                 return Err(format!(
                     "This copy of Lodestar is missing rpiboot ({path})."
@@ -291,7 +339,7 @@ fn flash_drive(
         file.as_deref(),
         &target,
         &flashing.progress,
-        flash::open_with_udisks,
+        flash::open,
     )
 }
 
@@ -320,10 +368,13 @@ async fn create_config(
 }
 
 fn main() {
+    #[cfg(windows)]
+    flash::help();
     tauri::Builder::default()
         .manage(discover::Finder::default())
         .manage(Shipped::default())
         .manage(Flashing::default())
+        .manage(saved::Download::default())
         .setup(|app| {
             let dir = match std::env::var_os("LODESTAR_DATA") {
                 Some(d) => d.into(),
@@ -360,6 +411,12 @@ fn main() {
             flash_status,
             flash_drive,
             stop_flashing,
+            logs,
+            save_logs,
+            recordings,
+            download_recording,
+            downloaded,
+            stop_download,
             about
         ])
         .run(tauri::generate_context!())

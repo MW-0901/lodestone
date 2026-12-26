@@ -6,7 +6,7 @@ From a blank Raspberry Pi to poses. For now, you build the camera driver yoursel
 
 - A Raspberry Pi 5 with 64-bit Raspberry Pi OS and SSH turned on
 - An OV9281 camera module on one of its camera connectors
-- A Linux computer on the same network, for Lodestar
+- A computer with Windows, Linux or macOS on the same network, for Lodestar
 - A printed AprilTag from the 36h11 family, the one FRC uses. The default size is FRC's: 6.5 in
   (165.1 mm) across the black square
 
