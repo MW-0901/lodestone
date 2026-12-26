@@ -420,8 +420,9 @@ fn gb(bytes: u64) -> String {
 
 /// Writes the image, then reads it back from the drive itself.
 ///
-/// The start goes last: it says where the partitions are, so a drive that was only half written
-/// doesn't start, and Windows leaves it alone until it's done.
+/// The start goes last, once the rest is checked. It says where the partitions are, so a drive that
+/// was only half written doesn't start. And as soon as it's there, Windows opens the partitions and
+/// adds files of its own.
 fn write(image: &mut Image, drive: &mut File, room: u64, progress: &Progress) -> Result<()> {
     let failed = |e| format!("Writing stopped: {e}. Check the cable, and start again.");
     if room < image.size {
@@ -451,11 +452,11 @@ fn write(image: &mut Image, drive: &mut File, room: u64, progress: &Progress) ->
         if done + n as u64 > total {
             return Err("The image is damaged: it's too long. Get it again.".into());
         }
-        hash.update(&buffer[..n]);
         if done == 0 {
             start = buffer[..n].to_vec();
             buffer[..n].fill(0);
         }
+        hash.update(&buffer[..n]);
         drive.write_all(&buffer[..n]).map_err(failed)?;
         done += n as u64;
         if done.is_multiple_of(SYNC_EVERY) {
@@ -467,20 +468,34 @@ fn write(image: &mut Image, drive: &mut File, room: u64, progress: &Progress) ->
         return Err("The image is damaged: it ended early. Get it again.".into());
     }
     system::sync(drive).map_err(failed)?;
+    check(drive, total, hash, |left| {
+        progress.set(Step::Checking, total - left, total);
+        progress.go_on()
+    })?;
+
     drive.seek(SeekFrom::Start(0)).map_err(failed)?;
     drive.write_all(&start).map_err(failed)?;
     system::sync(drive).map_err(failed)?;
+    let hash = Sha256::new().chain_update(&start);
+    check(drive, start.len() as u64, hash, |_| Ok(()))
+}
 
+/// The drive starts with these bytes. Tells `on_the_way` how many are left.
+fn check(
+    drive: &mut File,
+    mut left: u64,
+    hash: Sha256,
+    on_the_way: impl Fn(u64) -> Result<()>,
+) -> Result<()> {
+    let failed = |e| format!("Can't read the drive back: {e}. Start again.");
     system::forget(drive);
     drive.seek(SeekFrom::Start(0)).map_err(failed)?;
+    let mut buffer = vec![0; BLOCK];
     let mut back = Sha256::new();
-    let mut left = total;
     while left > 0 {
-        progress.go_on()?;
-        progress.set(Step::Checking, total - left, total);
+        on_the_way(left)?;
         let want = left.min(BLOCK as u64) as usize;
-        let n = fill(drive, &mut buffer[..want]);
-        let n = n.map_err(|e| format!("Can't read the drive back: {e}. Start again."))?;
+        let n = fill(drive, &mut buffer[..want]).map_err(failed)?;
         if n == 0 {
             break;
         }
