@@ -47,7 +47,7 @@ Lodestone is in development. Downloads for trying it out go on the
 | [Bench tests](docs/bench-tests.md) | What each test checks, and what to do when one fails |
 | [Robot protocol](docs/protocol.md) | NetworkTables topics and the UDP packet |
 | [How it works](docs/how-it-works.md) | From strip to pose, strip timing, and measured speed |
-| [LodestoneLib](vendordep/README.md) | The Java library for robot code. Not published yet |
+| [LodestoneLib](vendordep/README.md) | The Java library for robot code |
 | [Development](docs/development.md) | Repository layout, building and testing |
 
 ## License

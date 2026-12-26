@@ -1,7 +1,8 @@
 // Builds LodestoneLib. Needs JDK 25 or newer; the one that comes with WPILib 2027 works.
 //
 //   ./gradlew build      compiles and runs the tests
-//   ./gradlew publish    writes build/site: the Maven folder and the vendordep JSON to host
+//   ./gradlew publish    adds this version to build/site: what tools/ci/publish-library.sh puts on
+//                        the `maven` branch
 
 import groovy.json.JsonSlurper
 
@@ -10,14 +11,10 @@ plugins {
     id 'maven-publish'
 }
 
-// The vendordep JSON is the one place that holds the version and the names.
-def vendordep = new JsonSlurper().parse(file('LodestoneLib.json'))
-def artifact = vendordep.javaDependencies[0]
+// The names come from the vendordep JSON, and the version is Lodestone's own.
+def artifact = new JsonSlurper().parse(file('LodestoneLib.json')).javaDependencies[0]
 group = artifact.groupId
-version = artifact.version
-if (version != vendordep.version) {
-    throw new GradleException('LodestoneLib.json has two different versions')
-}
+version = (file('../Cargo.toml').text =~ /(?m)^version = "(.+)"$/)[0][1]
 
 def wpilib = '2027.1-1.0-beta'
 
@@ -105,7 +102,7 @@ publishing {
         }
     }
     repositories {
-        maven { url = layout.buildDirectory.dir('site/maven') }
+        maven { url = layout.buildDirectory.dir('site') }
     }
 }
 
@@ -113,6 +110,7 @@ publish {
     doLast {
         copy {
             from 'LodestoneLib.json'
+            expand version: version
             into layout.buildDirectory.dir('site')
         }
     }

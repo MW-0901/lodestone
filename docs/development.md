@@ -109,11 +109,14 @@ Nothing there has a camera, so run the [bench tests](bench-tests.md) on a real o
 1. Set `version` in `Cargo.toml`, without `-dev`, and run `cargo check` so that `Cargo.lock` follows.
 2. Get that into `main` with a pull request, then tag it there:
    `git tag v0.5.0 && git push origin v0.5.0`. A pushed tag can't be moved or deleted.
-3. GitHub tests and builds it, and drafts a release. Try the download, edit the notes, and publish it
-   on GitHub.
+3. GitHub tests and builds it, adds [LodestoneLib](../vendordep/README.md) to the `maven` branch, and
+   drafts a release. Try the download, edit the notes, and publish it on GitHub.
 4. Set `version` to the next one, with `-dev`.
 
 A version like `0.5.0-rc.1` becomes a pre-release.
+
+Robot projects download the library from the `maven` branch, so it's public as soon as the tag's
+build passes, before the draft is. A published version never changes.
 
 ## Recordings
 

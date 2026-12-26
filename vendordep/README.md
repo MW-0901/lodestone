@@ -3,10 +3,12 @@
 Reads [Lodestone](../README.md) cameras in Java robot code. For WPILib 2027 (Java 25) and cameras
 that use protocol version 2.
 
-It isn't published yet. Once it is, add it in VS Code with *WPILib: Manage Vendor Libraries*,
-*Install new libraries (online)* and this address:
+Add it in VS Code with *WPILib: Manage Vendor Libraries*, *Install new libraries (online)* and this
+address:
 
-    https://mw-0901.github.io/lodestone/LodestoneLib.json
+    https://raw.githubusercontent.com/MW-0901/lodestone/maven/LodestoneLib.json
+
+It has the same version as Lodestone, and each release adds one.
 
 ## Using it
 
