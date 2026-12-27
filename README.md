@@ -25,7 +25,7 @@ Lodestone is in development. Downloads for trying it out go on the
 | | |
 |---|---|
 | Raspberry Pi 5 with an OV9281 camera | Works |
-| Luma P2 | There's an [image to flash](docs/luma.md), but nobody has tried it on a real one yet |
+| Luma P2, Limelight 4 | There's an [image to flash](docs/luma.md), but nobody has tried it on a real one yet |
 | Poses over NetworkTables and UDP | Work on the bench; not tried on a robot yet |
 | Pose accuracy | Not measured yet |
 | Lodestar on Linux | Works |
@@ -45,7 +45,7 @@ Lodestone is in development. Downloads for trying it out go on the
 | | |
 |---|---|
 | [Setup](docs/setup.md) | From a blank Raspberry Pi to poses, and calibration |
-| [Luma P2](docs/luma.md) | Flashing it, the first start, and switching off at any time |
+| [Luma P2 and Limelight 4](docs/luma.md) | Flashing it, the first start, and switching off at any time |
 | [Bench tests](docs/bench-tests.md) | What each test checks, and what to do when one fails |
 | [Robot protocol](docs/protocol.md) | NetworkTables topics and the UDP packet |
 | [How it works](docs/how-it-works.md) | From strip to pose, strip timing, and measured speed |

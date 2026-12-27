@@ -218,12 +218,12 @@ pub fn start_rpiboot(folder: &Path) -> Result<Child> {
             driver.display()
         );
         let said = as_administrator(&folder.join("wdi-simple.exe"), &args)?
-            .ok_or("Installing the Luma's USB driver needs an administrator.")?;
+            .ok_or("Installing the camera's USB driver needs an administrator.")?;
         let begun = Instant::now();
         while !luma_ids().iter().any(|id| has_driver(id)) {
             if begun.elapsed() > Duration::from_secs(15) {
                 return Err(format!(
-                    "Windows didn't take the Luma's USB driver (code {said}). Connect USB-C again, and try once more."
+                    "Windows didn't take the camera's USB driver (code {said}). Connect USB-C again, and try once more."
                 ));
             }
             std::thread::sleep(Duration::from_millis(300));

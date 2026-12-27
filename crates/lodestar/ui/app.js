@@ -6,7 +6,7 @@ const NAV = [
   ["All devices", [
     ["devices", "Devices", "M2 2H14V7H2ZM2 9H14V14H2ZM4.5 4.5H4.6M4.5 11.5H4.6", 1],
     ["add", "Add over the network", "M2 6C5 3 11 3 14 6M4.5 9C6.5 7 9.5 7 11.5 9M8 12.5V12.6", 1],
-    ["usb", "Flash a Luma", "M9 1L3 9H7.5L7 15L13 7H8.5Z", 1],
+    ["usb", "Flash a camera", "M9 1L3 9H7.5L7 15L13 7H8.5Z", 1],
     ["config", "Config", "M4 2V10M4 14A2 2 0 1 0 4 10A2 2 0 1 0 4 14M12 6A2 2 0 1 0 12 2A2 2 0 1 0 12 6M12 6C12 9 8 9 4 10", 1],
     ["match", "Ready for a match?", "M2 8.5L6 12.5L14 4", 1],
     ["file", "Open a recording", "M2 4V13H14V5.5H8L6.5 4ZM6.5 7.5V11L10 9.25Z", 1],
@@ -29,7 +29,7 @@ const NAV = [
 const HELP = {
   devices: "The Lodestone devices you've added, and others found on your network.",
   add: "For a Raspberry Pi 5 running stock Pi OS with SSH turned on.",
-  usb: "Writes Lodestone onto a Luma over USB-C.",
+  usb: "Writes Lodestone onto a Luma P2 or a Limelight 4 over USB-C.",
   config: "Keeps the settings of all your cameras the same as a git repository, such as your robot code.",
   match: "What to look at before the robot goes on the field.",
   file: "Plays back a downloaded recording, with no camera connected.",

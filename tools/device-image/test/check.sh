@@ -31,3 +31,15 @@ until curl -sN -m 10 "$page/api/events" 2> /dev/null | grep -qE '"id": *1[,}]'; 
     fi
 done
 echo "It found the tag"
+
+tries=0
+until grep -q "USB network: " "$log"; do
+    tries=$((tries + 1))
+    [ $tries -lt 60 ] || break
+    sleep 3
+done
+if ! grep "USB network: works" "$log"; then
+    echo "The network over USB doesn't work:" >&2
+    grep "USB network: " "$log" >&2 || true
+    exit 1
+fi

@@ -1,0 +1,8 @@
+[Unit]
+Description=Pretend USB cable from the camera to itself
+DefaultDependencies=no
+After=systemd-udevd.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/insmod /run/qemu/dummy_hcd.ko

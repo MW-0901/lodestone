@@ -1,0 +1,6 @@
+[Unit]
+Description=Check the network over USB
+After=usb-network.service NetworkManager.service lodestone.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /run/qemu/check-usb.sh

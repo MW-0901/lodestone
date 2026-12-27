@@ -6,3 +6,5 @@ dtoverlay=ov9281,cam0
 # Robots can't have their own wireless at FRC events
 dtoverlay=disable-wifi
 dtoverlay=disable-bt
+# The USB-C port is a network adapter for the computer it's connected to: usb-network
+dtoverlay=dwc2,dr_mode=peripheral

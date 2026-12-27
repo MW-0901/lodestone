@@ -127,8 +127,12 @@ fn kind(a: &Announcement, host: &str) -> Kind {
     let mac = mac.filter(|_| a.service.eq_ignore_ascii_case(WORKSTATION));
     let vendor = mac.and_then(|(_, mac)| mac.get(..8));
     let pi_mac = vendor.is_some_and(|v| PI_MACS.iter().any(|p| p.eq_ignore_ascii_case(v)));
-    // Pi OS's own host name, with the number added when two on a network share it.
-    let rest = stem(host).strip_prefix("raspberrypi");
+    // The host name of Pi OS or of Lodestone's own image, with the number added when two on a
+    // network share it. Over USB, the MAC address doesn't tell.
+    let name = stem(host);
+    let rest = name
+        .strip_prefix("raspberrypi")
+        .or_else(|| name.strip_prefix("lodestone"));
     let pi_name = rest.is_some_and(|r| {
         let number = r.strip_prefix('-').unwrap_or(r);
         number.bytes().all(|b| b.is_ascii_digit())
@@ -300,6 +304,9 @@ mod tests {
         for (host, kind) in [
             ("raspberrypi.local.", Kind::Pi),
             ("raspberrypi-2.local.", Kind::Pi),
+            ("lodestone.local.", Kind::Pi),
+            ("lodestone-2.local.", Kind::Pi),
+            ("lodestone-fan.local.", Kind::Other),
             ("raspberrypie-shop.local.", Kind::Other),
         ] {
             let a = heard(SSH, "x", host, "192.0.2.6");

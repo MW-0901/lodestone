@@ -23,17 +23,20 @@ for name in "headers-$kernel" "headers-$linux+rpt-common-rpi"; do
     debugfs -R "rdump /usr/src/linux-$name /usr/src" "$disk" 2>/dev/null
 done
 debugfs -R "rdump /usr/lib/linux-kbuild-$linux+rpt /usr/lib" "$disk" 2>/dev/null
-cp -r /src/tools/device-image/test/camera /src/tools/device-image/test/virtio /tmp/
+cp -r /src/tools/device-image/test/camera /src/tools/device-image/test/virtio /src/tools/device-image/test/usb /tmp/
 source=https://raw.githubusercontent.com/gregkh/linux/v$linux/drivers
 for f in virtio/virtio virtio/virtio_anchor virtio/virtio_ring virtio/virtio_mmio block/virtio_blk net/virtio_net; do
     [ -e /work/download/$linux-${f##*/}.c ] || curl -fsSL --retry 5 -o /work/download/$linux-${f##*/}.c $source/$f.c
     cp /work/download/$linux-${f##*/}.c /tmp/virtio/${f##*/}.c
 done
-for d in camera virtio; do
+[ -e /work/download/$linux-dummy_hcd.c ] ||
+    curl -fsSL --retry 5 -o /work/download/$linux-dummy_hcd.c $source/usb/gadget/udc/dummy_hcd.c
+cp /work/download/$linux-dummy_hcd.c /tmp/usb/dummy_hcd.c
+for d in camera virtio usb; do
     make -s -j4 -C /usr/src/linux-headers-$kernel M=/tmp/$d modules
 done
 cp -r /src/tools/device-image/test/startup $out/
-cp /tmp/camera/*.ko /tmp/virtio/*.ko $out/startup/qemu/
+cp /tmp/camera/*.ko /tmp/virtio/*.ko /tmp/usb/*.ko $out/startup/qemu/
 gzip -1c /work/views > $out/startup/qemu/views.gz
 (cd $out/startup && find . | cpio -o -H newc --quiet) > $out/extra.cpio
 # The kernel only finds a second archive at a multiple of 4 bytes
