@@ -369,7 +369,7 @@ fn is_disk(start: &[u8]) -> bool {
 fn connect(folder: &Path, progress: &Progress) -> Result<Drive> {
     let before = drives();
     if !before.waiting {
-        return Err("The Luma isn't connected in flash mode. Unplug its power and Ethernet, then connect its USB-C flash port again.".into());
+        return Err("The camera isn't connected in flash mode. Unplug its power and Ethernet, then connect its USB-C port again. On a Limelight, hold the config button while you do.".into());
     }
     progress.set(Step::Connecting, 0, 0);
     let mut child = system::start_rpiboot(folder)?;
@@ -404,13 +404,13 @@ fn new_drive(before: &Drives, child: &mut Child, progress: &Progress) -> Result<
             match status.code() {
                 Some(0) => sent = Some(Instant::now()),
                 Some(126 | 127) => {
-                    return Err("Starting the Luma's storage needs an administrator's password.".into());
+                    return Err("Starting the camera's storage needs an administrator's password.".into());
                 }
-                _ => return Err("rpiboot couldn't start the Luma's storage. Unplug USB-C, connect it again, and try once more.".into()),
+                _ => return Err("rpiboot couldn't start the camera's storage. Unplug USB-C, connect it again, and try once more.".into()),
             }
         }
         if sent.is_some_and(|t: Instant| t.elapsed() > Duration::from_secs(60)) {
-            return Err("The Luma's storage didn't show up. If there's a new drive in the list, pick it. Otherwise connect USB-C again.".into());
+            return Err("The camera's storage didn't show up. If there's a new drive in the list, pick it. Otherwise connect USB-C again.".into());
         }
         sleep(Duration::from_millis(200));
     }

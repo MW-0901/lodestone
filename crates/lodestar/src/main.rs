@@ -409,7 +409,7 @@ fn stop_download(progress: State<saved::Download>) {
     progress.stop();
 }
 
-/// What's happening on the **Flash a Luma** page.
+/// What's happening on the **Flash a camera** page.
 #[derive(Default)]
 struct Flashing {
     progress: flash::Progress,

@@ -68,7 +68,9 @@ sha256sum /lodestone | cut -d' ' -f1 > $os/home/lodestone/.lodestar/package
 chown 1000:1000 $os/home/lodestone/.lodestar/package
 install -m 755 /src/tools/device-image/files/start-lodestone $os/usr/local/bin/
 install -m 644 /src/tools/device-image/files/lodestone.service $os/etc/systemd/system/
-in_os systemctl enable -q lodestone.service ssh.service
+install -m 755 /src/tools/device-image/files/usb-network $os/usr/local/bin/
+install -m 644 /src/tools/device-image/files/usb-network.service $os/etc/systemd/system/
+in_os systemctl enable -q lodestone.service ssh.service usb-network.service
 # These ask for a user name, look for settings to apply, and update the bootloader
 in_os systemctl disable -q userconfig.service
 in_os systemctl mask -q rpi-eeprom-update.service 2> /dev/null
@@ -127,7 +129,7 @@ rm /work/home.ext4
 set -- $(part 1)
 boot="$image@@$(($1 * 512))"
 export MTOOLS_SKIP_CHECK=1
-mtype -i "$boot" ::config.txt | sed 's/^camera_auto_detect=1/# &/' | cat - /src/tools/device-image/files/config.txt > /tmp/config.txt
+mtype -i "$boot" ::config.txt | sed 's/^camera_auto_detect=1/# &/; s/^dtoverlay=dwc2,dr_mode=host/# &/' | cat - /src/tools/device-image/files/config.txt > /tmp/config.txt
 mcopy -o -i "$boot" /tmp/config.txt ::config.txt
 # "resize" would give the system the whole disk, and rewrite the boot files on the first start.
 # After a crash of the kernel, it restarts in 5 seconds.

@@ -29,9 +29,9 @@ function guideSteps() {
   return [
     ["Connect a camera", !!ok, () => [
       s?.error ? p("bad", s.error) : null,
-      p("", el("strong", {}, "A Luma P2: "), "flash it over USB-C first, then add it."),
+      p("", el("strong", {}, "A Luma P2 or Limelight 4: "), "flash it over USB-C first, then add it."),
       p("", el("strong", {}, "A Raspberry Pi 5 with an OV9281 camera: "), "it needs Lodestone's camera driver, which you build on it. Setup in Lodestone's docs has the steps. Then add it."),
-      buttons(toPage("Flash a Luma", "usb"), toPage("Add over the network", "add", { class: "go" }))]],
+      buttons(toPage("Flash a camera", "usb"), toPage("Add over the network", "add", { class: "go" }))]],
     ["Start Lodestone", !!(ok && s.version), () => [
       p("", "The first start installs Lodestone on the camera. After that, Start asks before updating it."),
       buttons(name ? startStop(name, { class: "go" }) : null)]],

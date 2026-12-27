@@ -1,0 +1,63 @@
+#!/bin/sh
+# Makes the camera a network adapter for the computer at the other end of its USB-C cable.
+# Windows takes the first kind (RNDIS), and has the driver. Linux and macOS take the second.
+# The camera is 10.12.194.1: no team has that network, because theirs end at 99.
+set -eu
+main() {
+usb=/sys/kernel/config/usb_gadget/lodestone
+modprobe -a libcomposite bridge
+n=0
+until port=$(ls /sys/class/udc | head -n 1) && [ -n "$port" ]; do
+    n=$((n + 1))
+    [ $n -lt 10 ] || { echo "No USB port can do this"; exit 0; }
+    sleep 1
+done
+
+if ! [ -e $usb ]; then
+    mkdir -p $usb/strings/0x409 $usb/functions/rndis.0 $usb/functions/ecm.0 \
+        $usb/configs/c.1/strings/0x409 $usb/configs/c.2/strings/0x409
+    serial=$(tr -d '\0' < /proc/device-tree/serial-number 2> /dev/null || echo none)
+    # The same every time, or the computer would think it's a new adapter
+    address() { echo "$serial $1" | sha256sum | sed 's/\(..\)\(..\)\(..\)\(..\)\(..\).*/02:\1:\2:\3:\4:\5/'; }
+    cd $usb
+    # The Linux Foundation's number for a device with several functions
+    echo 0x1d6b > idVendor
+    echo 0x0104 > idProduct
+    echo 0x0200 > bcdUSB
+    echo 0xef > bDeviceClass
+    echo 2 > bDeviceSubClass
+    echo 1 > bDeviceProtocol
+    echo Lodestone > strings/0x409/manufacturer
+    echo 'Lodestone camera' > strings/0x409/product
+    echo "$serial" > strings/0x409/serialnumber
+    echo RNDIS > configs/c.1/strings/0x409/configuration
+    echo ECM > configs/c.2/strings/0x409/configuration
+    for f in rndis ecm; do
+        echo "usb$f%d" > functions/$f.0/ifname
+        address computer > functions/$f.0/host_addr
+        address $f > functions/$f.0/dev_addr
+    done
+    # Tells Windows which of its drivers to use
+    echo 1 > os_desc/use
+    echo 0xcd > os_desc/b_vendor_code
+    echo MSFT100 > os_desc/qw_sign
+    echo RNDIS > functions/rndis.0/os_desc/interface.rndis/compatible_id
+    echo 5162001 > functions/rndis.0/os_desc/interface.rndis/sub_compatible_id
+    ln -s functions/rndis.0 configs/c.1/
+    ln -s functions/ecm.0 configs/c.2/
+    ln -s configs/c.1 os_desc/
+fi
+[ -n "$(cat $usb/UDC)" ] || echo "$port" > $usb/UDC
+
+ip link show usb0 > /dev/null 2>&1 || ip link add usb0 type bridge
+for f in rndis ecm; do
+    ip link set "$(cat $usb/functions/$f.0/ifname)" master usb0 up
+done
+ip address replace 10.12.194.1/28 dev usb0
+ip link set usb0 up
+# Gives the computer an address, but no router or DNS: its internet mustn't go through here
+exec dnsmasq --keep-in-foreground --conf-file=/dev/null --port=0 --interface=usb0 --bind-interfaces \
+    --dhcp-range=10.12.194.2,10.12.194.14,255.255.255.240,1h --dhcp-option=3 --dhcp-option=6 \
+    --dhcp-authoritative --dhcp-leasefile=/run/usb-network.leases --pid-file
+}
+main
