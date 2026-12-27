@@ -363,6 +363,10 @@ fn choose_recording_file(app: AppHandle) -> Result<Option<PathBuf>> {
 #[derive(Default)]
 struct OpenField(Mutex<Option<Arc<field_model::Field>>>);
 
+/// The last search for mounts, to see how it's going.
+#[derive(Default)]
+struct MountSearch(Mutex<Arc<mounts::Watch>>);
+
 impl OpenField {
     fn get(&self) -> Result<Arc<field_model::Field>> {
         let field = self.0.lock().map_err(|e| e.to_string())?.clone();
@@ -423,9 +427,26 @@ fn open_field(
 }
 
 #[tauri::command(async)]
-fn solve_mounts(opened: State<OpenField>, request: mounts::Request) -> Result<Vec<mounts::Found>> {
-    // For each of up to 3 options
-    mounts::solve(&*opened.get()?, &request, std::time::Duration::from_secs(4))
+fn solve_mounts(
+    opened: State<OpenField>,
+    search: State<MountSearch>,
+    request: mounts::Request,
+) -> Result<Vec<mounts::Found>> {
+    let watch = Arc::new(mounts::Watch::default());
+    *search.0.lock().map_err(|e| e.to_string())? = watch.clone();
+    mounts::solve(&*opened.get()?, &request, &watch)
+}
+
+#[tauri::command]
+fn mounts_progress(search: State<MountSearch>) -> Result<mounts::Progress> {
+    Ok(search.0.lock().map_err(|e| e.to_string())?.progress())
+}
+
+/// Ends the search with the best mounts until now.
+#[tauri::command]
+fn stop_mounts(search: State<MountSearch>) -> Result<()> {
+    search.0.lock().map_err(|e| e.to_string())?.stop();
+    Ok(())
 }
 
 /// What the mounts in `fixed` do.
@@ -685,6 +706,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(OpenField::default())
+        .manage(MountSearch::default())
         .manage(discover::Finder::default())
         .manage(Shipped::default())
         .manage(Flashing::default())
@@ -741,6 +763,8 @@ fn main() {
             choose_field_file,
             open_field,
             solve_mounts,
+            mounts_progress,
+            stop_mounts,
             score_mounts,
             kept_recordings,
             close_recording,

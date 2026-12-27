@@ -1,12 +1,27 @@
-//! Work on every core.
-use std::sync::atomic::{AtomicUsize, Ordering};
+//! Work on many cores at once.
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-/// `work` on each, in the same order. Two cores stay free, so that the computer can be used.
+static COOLER: AtomicBool = AtomicBool::new(false);
+
+/// Uses 80% of the cores from now on, or all of them.
+pub(crate) fn keep_cooler(cooler: bool) {
+    COOLER.store(cooler, Ordering::Relaxed);
+}
+
+pub(crate) fn cores() -> usize {
+    let all = std::thread::available_parallelism().map_or(4, usize::from);
+    if COOLER.load(Ordering::Relaxed) {
+        (all * 4 / 5).max(1)
+    } else {
+        all
+    }
+}
+
+/// `work` on each, in the same order.
 pub(crate) fn parallel<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let cores = std::thread::available_parallelism().map_or(4, usize::from);
-    let cores = cores.saturating_sub(2).max(1);
+    let cores = cores();
     // Smaller parts than cores, since some take longer
-    let part = all.len().div_ceil(cores * 8).max(1);
+    let part = (all.len() / (cores * 16)).max(1);
     let next = AtomicUsize::new(0);
     let some = || {
         let mut done = Vec::new();

@@ -11,11 +11,11 @@ const SPOTS = ["#7fb2e5", "#e5a86b", "#a6d189", "#d69ad6", "#e5d06b", "#7fd6cb"]
 const M = {
   fields: null, offline: null, listing: false, field: null, opening: false,
   unit: "in", shape: null, drawn: "rectangle", length: 0, width: 0, height: 0.508, lowest: 0.2032, highest: 0.4572,
-  areas: [], starts: [], camera: "p2", horizontal: 80, vertical: 56, cameras: null, other: false, known: {}, auto: true,
+  areas: [], starts: [], camera: "p2", horizontal: 80, vertical: 56, cameras: null, other: false, known: {}, auto: true, cooler: true, prove: false,
   room: 0.0508, position: 0.0508, heading: 3, pitch: 2, which: null,
   area: null, start: null, mounts: [], options: null, option: null, plan: null, scoring: 0, spot: 0, drag: null, tops: null,
 };
-const KEPT = ["unit", "shape", "drawn", "length", "width", "height", "lowest", "highest", "areas", "starts", "camera", "horizontal", "vertical", "cameras", "other", "known", "auto", "mounts", "room", "position", "heading", "pitch", "which"];
+const KEPT = ["unit", "shape", "drawn", "length", "width", "height", "lowest", "highest", "areas", "starts", "camera", "horizontal", "vertical", "cameras", "cooler", "prove", "other", "known", "auto", "mounts", "room", "position", "heading", "pitch", "which"];
 try { Object.assign(M, JSON.parse(localStorage.getItem("mounts") || "{}")); } catch { /* It starts empty */ }
 const keep = () => localStorage.setItem("mounts", JSON.stringify(Object.fromEntries(KEPT.map((k) => [k, M[k]]))));
 
@@ -59,7 +59,7 @@ function request(fixed, cameras) {
   const [horizontal, vertical] = lens();
   const chassis = M.shape === "circle" ? { shape: "circle", radius: M.length / 2 } : { shape: "rectangle", length: M.length, width: M.width };
   return { chassis, areas: M.areas, starts: M.starts, margin: { position: M.position, heading: M.heading, pitch: M.pitch }, lens: { horizontal, vertical },
-    cameras, fixed: fixed.map(bare), height: M.height, lowest: M.lowest, highest: M.highest, room: M.room };
+    cameras, cooler: M.cooler, prove: M.prove, fixed: fixed.map(bare), height: M.height, lowest: M.lowest, highest: M.highest, room: M.room };
 }
 // Not while someone drags or types, which ends with drawing it anyway
 function drawLater() {
@@ -444,9 +444,24 @@ const of = (o, k) => [() => o[k], (v) => { o[k] = v; }];
 const choice = (label, value, options, set) => el("label", { class: "number" }, label, el("select", { id: `m-${label}`, disabled: !!S.busy, onchange: (e) => { set(e.target.value); draw(); } },
   options.map(([v, name]) => el("option", { value: v, selected: v === value }, name))));
 
+function progress() {
+  const all = Math.floor((Date.now() - M.began) / 1000), time = `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}`;
+  const { option = 0, options = 0, gap = null } = M.progress ?? {};
+  const now = M.stopping ? "Finishing up" : !option ? "Working out what cameras see from everywhere"
+    : `Set ${option} of ${options}: ${gap == null ? "looking for good mounts" : gap < 0.0005 ? "nearly proven to be the best" : `nothing can beat the best one yet by more than ${(gap * 100).toFixed(1)}%`}`;
+  return `${now}. ${time}`;
+}
 const solve = () => task("mounts", async () => {
   const kept = M.mounts.filter((m) => m.locked);
-  M.options = await invoke("solve_mounts", { request: request(kept, Math.max(count(), kept.length)) });
+  M.began = Date.now(); M.progress = null; M.stopping = false;
+  // Only this line changes, so that the page stays still meanwhile
+  const timer = setInterval(async () => {
+    M.progress = await invoke("mounts_progress").catch(() => null);
+    document.getElementById("m-progress")?.replaceChildren(progress());
+  }, 500);
+  try {
+    M.options = await invoke("solve_mounts", { request: request(kept, Math.max(count(), kept.length)) });
+  } finally { clearInterval(timer); }
   M.spot = 0;
   useOption(Math.max(0, M.options.findIndex((o) => o.favors === "both")));
 });
@@ -536,10 +551,14 @@ function camerasPart() {
 function answerPart() {
   const going = S.busy === "mounts", ready = M.shape && M.field && !M.opening, kept = M.mounts.filter((m) => m.locked).length;
   const placed = knowing("mount");
-  const run = [el("div", { class: "row" }, button(going ? "Looking for mounts…" : "Find mounts", solve, { class: "go", disabled: !!S.busy || !ready || kept >= count() && kept > 0 }),
+  const run = [going ? null : el("div", { class: "row numbers" }, choice("Processor", M.cooler ? "cooler" : "all", [["cooler", "Cooler, uses 80%"], ["all", "Full speed"]], (v) => { M.cooler = v === "cooler"; keep(); }),
+      el("label", { class: "check" }, el("input", { id: "m-prove", type: "checkbox", checked: M.prove, disabled: !!S.busy, onchange: (e) => { M.prove = e.target.checked; keep(); draw(); } }), "Prove that they're the best, which can take hours")),
+    el("div", { class: "row" }, button(going ? "Looking for mounts…" : "Find mounts", solve, { class: "go", disabled: !!S.busy || !ready || kept >= count() && kept > 0 }),
     button("Place a camera yourself", () => { placeOne(); moved(); draw(); }, { disabled: !!S.busy || !ready || M.mounts.length >= 6 }),
     placed.length ? button("Try the mounts it has now", () => { M.mounts = []; placed.slice(0, 6).forEach((name) => placeOne(M.known[name].mount)); M.spot = 0; moved(); draw(); }, { disabled: !!S.busy || !ready, title: `From the settings of ${names(placed)}` }) : null),
-    going ? p("soft", "This takes about 25 seconds.") : !ready ? p("soft", "It needs a field and your robot.")
+    going ? [el("p", { class: "soft", id: "m-progress" }, progress()),
+      el("div", { class: "row" }, button("Stop and use the best so far", () => { M.stopping = true; invoke("stop_mounts"); draw(); }, { disabled: M.stopping })),
+      M.prove ? p("dim small", "It goes on until none of the other mounts it tries can be better. With three or more cameras, that can take minutes or hours.") : null] : !ready ? p("soft", "It needs a field and your robot.")
       : kept ? p("soft", kept >= count() ? "Every camera is kept where it is, so there's nothing to look for." : `Looks for ${count() - kept} more, next to the ${kept} you keep.`) : null];
   if (!M.mounts.length) return [run, ready && !M.starts.length ? p("soft", "Without starts, it only looks at the field as a whole.") : null];
   const m = M.mounts[M.spot] ?? M.mounts[M.spot = 0], i = M.spot;
@@ -556,7 +575,7 @@ function answerPart() {
         el("td", {}, n == null ? el("strong", {}, name) : button(name, () => { useOption(n); draw(); }, { id: `option${n}`, "aria-pressed": String(M.option === n), disabled: !!S.busy })),
         [good(plan), worst(plan), shareOf(plan.coverage.one), shareOf(plan.coverage.two)].map((t) => el("td", {}, t))))))) : p("soft", "Working it out…"),
     p("dim small", "Estimates, which no robot has confirmed yet. They're for comparing options. The last two are shares of all places where the robot fits, at all headings. Other robots, game pieces, and parts of your robot that you didn't draw can still be in the way."),
-    gap > 0.01 ? p("dim small", `The search ran out of time, so mounts that score up to ${Math.ceil(gap * 100)}% better may exist.`) : null,
+    gap > 0.0005 ? p("dim small", `These are the best it found, which isn't proven. Others that it tries can't score more than ${Math.ceil(gap * 100)}% better.`) : null,
     el("div", { class: "row choice" }, M.mounts.map((c, n) => button(`Camera ${n + 1}${c.locked ? ", kept" : ""}`, () => { M.spot = n; draw(); }, { id: `spot${n}`, "aria-pressed": String(n === i), style: `border-left:4px solid ${SPOTS[n]}` }))),
     el("div", { class: "area on" },
       el("div", { class: "row" }, el("strong", {}, `Camera ${i + 1}, from the front left corner of the frame`), button("Remove", () => { M.mounts.splice(i, 1); M.spot = 0; moved(); draw(); }, { "aria-label": `Remove camera ${i + 1}`, disabled: !!S.busy })),

@@ -14,9 +14,9 @@ use lodestone_common::field::{DEFAULT_MAX_VIEW_ANGLE_DEG, Layout};
 use lodestone_common::geometry::{limelight_mount_to_robot_to_camera, rotation, translation};
 use nalgebra::{Matrix3, RowVector3, Vector2, Vector3};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 
 /// Across the black square of an FRC tag.
 const TAG_SIZE_M: f64 = 0.1651;
@@ -152,6 +152,13 @@ pub struct Request {
     pub margin: Margin,
     pub lens: Lens,
     pub cameras: usize,
+    /// Leaves a fifth of the processor's cores alone.
+    #[serde(default)]
+    pub cooler: bool,
+    /// Goes on until nothing else that it tries can be better. That can take hours, and hasn't found
+    /// better mounts yet.
+    #[serde(default)]
+    pub prove: bool,
     /// Those of the cameras that stay where they are.
     #[serde(default)]
     pub fixed: Vec<Mount>,
@@ -316,10 +323,45 @@ struct Solver<'a> {
     focal: [f64; 2],
 }
 
-/// The best cameras for one request: one set each for what can matter more. Searches for up to `time`
-/// for each, and then takes the best so far.
-pub fn solve(field: &Field, request: &Request, time: Duration) -> Result<Vec<Found>> {
+/// How a search is going, and a way to end it early.
+#[derive(Default)]
+pub struct Watch {
+    stop: AtomicBool,
+    now: Mutex<Progress>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct Progress {
+    /// Which option it's looking for, from 1, and of how many.
+    pub option: usize,
+    pub options: usize,
+    /// See [`Found::gap`], for the best set until now.
+    pub gap: Option<f64>,
+}
+
+impl Watch {
+    /// Ends the search, with the best sets that it has.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    pub fn progress(&self) -> Progress {
+        *self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Progress)) {
+        change(&mut self.now.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+/// The best cameras for one request: one set each for what can matter more.
+pub fn solve(field: &Field, request: &Request, watch: &Watch) -> Result<Vec<Found>> {
     check(&field.layout, request)?;
+    crate::parallel::keep_cooler(request.cooler);
     let solver = Solver::new(field, request);
     let tried = solver.look_around()?;
     let options = if request.starts.is_empty() {
@@ -332,8 +374,15 @@ pub fn solve(field: &Field, request: &Request, time: Duration) -> Result<Vec<Fou
         ]
     };
     let mut all: Vec<Found> = Vec::new();
-    for &(favors, starts) in options {
-        let (cameras, gap) = solver.choose(&tried, starts, time)?;
+    for (i, &(favors, starts)) in options.iter().enumerate() {
+        watch.update(|p| {
+            *p = Progress {
+                option: i + 1,
+                options: options.len(),
+                gap: None,
+            }
+        });
+        let (cameras, gap) = solver.choose(&tried, starts, watch)?;
         let plan = solver.plan(&solver.refine(cameras, starts));
         if all.iter().all(|a| a.plan.mounts != plan.mounts) {
             all.push(Found { favors, plan, gap });
@@ -345,6 +394,7 @@ pub fn solve(field: &Field, request: &Request, time: Duration) -> Result<Vec<Fou
 /// What these mounts do, wherever they came from.
 pub fn score(field: &Field, request: &Request) -> Result<Plan> {
     check(&field.layout, request)?;
+    crate::parallel::keep_cooler(request.cooler);
     let solver = Solver::new(field, request);
     let cameras: Vec<_> = request.fixed.iter().map(|m| solver.camera(m)).collect();
     Ok(solver.plan(&cameras))
@@ -864,22 +914,31 @@ impl<'a> Solver<'a> {
             }
             cameras.extend(rough);
         }
-        let views = parallel(&cameras, |c| View {
-            tags: places.iter().map(|p| self.tags_seen(c, p)).collect(),
-            starts: (self.starts.iter().flatten())
-                .map(|p| self.worth(c, p))
-                .collect(),
+        let tags = parallel(&cameras, |c| {
+            let seen = places.iter().map(|p| self.tags_seen(c, p));
+            seen.collect::<Vec<_>>()
         });
+        let starts = parallel(&cameras, |c| {
+            let worth = self.starts.iter().flatten().map(|p| self.worth(c, p));
+            worth.collect::<Vec<_>>()
+        });
+        let views = encode(&tags).into_iter().zip(starts);
+        let views = views
+            .map(|(tags, starts)| View::new(tags, starts))
+            .collect();
         Ok(Tried { cameras, views })
     }
 
     /// The best set out of the rough candidates, and how much better one could be at most. Each
     /// start counts `starts` times as much as the rest of the field.
-    fn choose(&self, tried: &Tried, starts: f64, time: Duration) -> Result<(Vec<Camera>, f64)> {
+    fn choose(&self, tried: &Tried, starts: f64, watch: &Watch) -> Result<(Vec<Camera>, f64)> {
         let Tried { cameras, views } = tried;
         let collide = |a: usize, b: usize| self.collide(&cameras[a], &cameras[b]);
-        let search = Search::new(views, &collide, starts / CASES as f64, time);
-        let (set, score, gap) = search.run(self.request.fixed.len(), self.request.cameras);
+        let search = Search::new(views, &collide, starts / CASES as f64, watch);
+        let Request {
+            cameras: n, prove, ..
+        } = *self.request;
+        let (set, score, gap) = search.run(self.request.fixed.len(), n, prove);
         if set.len() < self.request.cameras {
             return Err("That many cameras don't fit on this robot.".into());
         }
@@ -907,6 +966,9 @@ impl<'a> Solver<'a> {
             from: 0.5,
         });
         let mut best = self.score(&cameras, &places, starts);
+        let cases: Vec<&Place> = self.starts.iter().flatten().collect();
+        // Small parts of the field, to keep every core busy
+        const PART: usize = 256;
         for (distance, angle) in [(0.08, 5.0), (0.04, 2.0), (0.02, 1.0)] {
             for _ in 0..6 {
                 let before = best;
@@ -938,11 +1000,40 @@ impl<'a> Solver<'a> {
                             && self.looks_out(c.at.xy(), c.yaw)
                             && !others.into_iter().any(|(_, o)| self.collide(c, o))
                     });
-                    let scores = parallel(&tries, |c| {
-                        let mut set = cameras.clone();
-                        set[i] = *c;
-                        self.score(&set, &places, starts)
+                    let others = [&cameras[..i], &cameras[i + 1..]].concat();
+                    let parts: Vec<_> = (0..places.len()).step_by(PART).collect();
+                    let there = parallel(&parts, |&from| {
+                        let part = &places[from..places.len().min(from + PART)];
+                        let all =
+                            |p: &Place| (others.iter()).fold(0, |t, c| t | self.tags_seen(c, p));
+                        part.iter().map(all).collect::<Vec<_>>()
+                    })
+                    .concat();
+                    let good = parallel(&cases, |p| {
+                        let worth = others.iter().map(|c| self.worth(c, p));
+                        worth.fold(0.0, f64::max)
                     });
+                    let work: Vec<(usize, Option<usize>)> = (0..tries.len())
+                        .flat_map(|t| {
+                            let field = parts.iter().map(move |&p| (t, Some(p)));
+                            field.chain([(t, None)])
+                        })
+                        .collect();
+                    let sums = parallel(&work, |&(t, from)| {
+                        let c = &tries[t];
+                        let Some(from) = from else {
+                            let each = cases.iter().zip(&good);
+                            let sum: f64 = each.map(|(p, g)| self.worth(c, p).max(*g)).sum();
+                            return starts / CASES as f64 * sum;
+                        };
+                        let part = places[from..].iter().zip(&there[from..]).take(PART);
+                        let sum: f64 = part.map(|(p, t)| value(t | self.tags_seen(c, p))).sum();
+                        sum / places.len() as f64
+                    });
+                    let mut scores = vec![0.0; tries.len()];
+                    for ((t, _), sum) in work.iter().zip(sums) {
+                        scores[*t] += sum;
+                    }
                     for (c, s) in tries.iter().zip(scores) {
                         if s > best + 1e-9 {
                             best = s;
@@ -996,6 +1087,7 @@ const CASES: usize = 9 * 3 * 3;
 
 /// Each further tag in view counts for less, so that it's better to see some everywhere than many
 /// in one place.
+#[inline(always)]
 fn value(tags: Tags) -> f64 {
     const VALUES: [f64; 9] = [
         0.0, 0.6, 0.84, 0.936, 0.9744, 0.98976, 0.995904, 0.9983616, 0.99934464,
@@ -1008,10 +1100,89 @@ struct Tried {
     views: Vec<View>,
 }
 
+/// The tags in view at a place: a bit for each that any camera could see there. Those are few, and
+/// this is small enough to stay close to the processor.
+type Code = u16;
+
+/// The value of each code, as a whole number: a processor can add several of those at once.
+static WORTH: LazyLock<Vec<u32>> = LazyLock::new(|| {
+    let all = 0..=Tags::from(Code::MAX);
+    all.map(|c| (value(c) * ONE).round() as u32).collect()
+});
+const ONE: f64 = (1 << 24) as f64;
+
+/// A code for the tags at each place, from what every camera sees there.
+fn encode(seen: &[Vec<Tags>]) -> Vec<Vec<Code>> {
+    let places: Vec<usize> = (0..seen.first().map_or(0, Vec::len)).collect();
+    let tags = parallel(&places, |&p| {
+        let mut count = [0u32; Tags::BITS as usize];
+        for all in seen {
+            let mut tags = all[p];
+            while tags != 0 {
+                count[tags.trailing_zeros() as usize] += 1;
+                tags &= tags - 1;
+            }
+        }
+        let mut order: Vec<usize> = (0..count.len()).filter(|&t| count[t] > 0).collect();
+        // If there were ever more, the search would do without those that the fewest cameras see
+        order.sort_by_key(|&t| std::cmp::Reverse(count[t]));
+        order.truncate(Code::BITS as usize);
+        order
+    });
+    parallel(seen, |all| {
+        let each = all.iter().zip(&tags).map(|(all, tags)| {
+            let bits = tags.iter().enumerate();
+            bits.fold(0, |code, (bit, &t)| code | ((all >> t & 1) as Code) << bit)
+        });
+        each.collect()
+    })
+}
+
+/// How much a view adds over the field. This is nearly all of what the search does.
+fn added(now: &Together, view: &View) -> f64 {
+    let worth = now.worth;
+    let each = view.seen.iter().map(|&(place, code)| {
+        let (tags, has) = now.places[place as usize];
+        u64::from(worth[usize::from(tags | code)] - has)
+    });
+    each.sum::<u64>() as f64 / ONE
+}
+
+/// The same, at these prices.
+fn added_at(now: &Together, view: &View, prices: &[f64]) -> f64 {
+    let one = |&(place, code): &(u32, Code)| {
+        let (tags, has) = now.places[place as usize];
+        let more = now.worth[usize::from(tags | code)] - has;
+        prices[place as usize] * f64::from(more)
+    };
+    // Four sums, so that none has to wait for the one before
+    let mut sums = [0.0; 4];
+    let (fours, rest) = view.seen.as_chunks::<4>();
+    for four in fours {
+        for (sum, seen) in sums.iter_mut().zip(four) {
+            *sum += one(seen);
+        }
+    }
+    (sums.iter().sum::<f64>() + rest.iter().map(one).sum::<f64>()) / ONE
+}
+
 /// What a camera sees everywhere, and how much it's worth in each case of each start.
 struct View {
-    tags: Vec<Tags>,
+    tags: Vec<Code>,
+    /// The places where it sees any, with these.
+    seen: Vec<(u32, Code)>,
     starts: Vec<f64>,
+}
+
+impl View {
+    fn new(tags: Vec<Code>, starts: Vec<f64>) -> Self {
+        let seen = (0..).zip(&tags).filter(|(_, t)| **t != 0);
+        Self {
+            seen: seen.map(|(p, t)| (p, *t)).collect(),
+            tags,
+            starts,
+        }
+    }
 }
 
 /// What some cameras see together.
@@ -1019,7 +1190,9 @@ struct View {
 struct Together {
     set: Vec<usize>,
     score: f64,
-    tags: Vec<Tags>,
+    /// What's in view at each place, and its value.
+    places: Vec<(Code, u32)>,
+    worth: &'static [u32],
     starts: Vec<f64>,
     /// What each case of a start counts, next to the whole field.
     start: f64,
@@ -1030,7 +1203,8 @@ impl Together {
         Self {
             set: vec![],
             score: 0.0,
-            tags: vec![0; like.tags.len()],
+            places: vec![(0, 0); like.tags.len()],
+            worth: &WORTH,
             starts: vec![0.0; like.starts.len()],
             start,
         }
@@ -1039,21 +1213,22 @@ impl Together {
     /// How much another camera adds. It's never more after others joined, because it can only
     /// see what they don't.
     fn gain(&self, v: &View) -> f64 {
-        let places = self.tags.iter().zip(&v.tags);
-        let more: f64 = places.map(|(t, v)| value(t | v) - value(*t)).sum();
+        let more = added(self, v);
         let starts = self.starts.iter().zip(&v.starts);
         let better: f64 = starts.map(|(s, v)| (v - s).max(0.0)).sum();
-        self.start * better + more / self.tags.len() as f64
+        self.start * better + more / self.places.len() as f64
     }
 
     fn with(&self, i: usize, gain: f64, v: &View) -> Self {
+        let tags = self.places.iter().zip(&v.tags).map(|((t, _), v)| t | v);
         let mut set = self.set.clone();
         set.push(i);
         let starts = self.starts.iter().zip(&v.starts);
         Self {
             set,
             score: self.score + gain,
-            tags: self.tags.iter().zip(&v.tags).map(|(t, v)| t | v).collect(),
+            places: tags.map(|t| (t, self.worth[usize::from(t)])).collect(),
+            worth: self.worth,
             starts: starts.map(|(s, v)| s.max(*v)).collect(),
             start: self.start,
         }
@@ -1064,45 +1239,133 @@ impl Together {
     }
 }
 
-/// Finds the best set of a few views, and skips the sets that can't be it: the best that a set can
-/// get to is what it has, and what the best of the rest would add to it by themselves.
+/// A part of the search: a set, and the views that can join it. There's always enough of them.
+struct Part {
+    /// The highest score that a set in here can have.
+    bound: f64,
+    now: Arc<Together>,
+    more: usize,
+    rest: Vec<Choice>,
+    /// See [`Rest::free`], with the price of what joined since.
+    free: f64,
+    /// The first one has to join, and there are new prices after that.
+    first: Option<Arc<Rest>>,
+}
+
+/// A view that can join a set.
+#[derive(Clone, Copy)]
+struct Choice {
+    view: usize,
+    /// Where it is in [`Pairs`].
+    row: u32,
+    /// The most that it can add.
+    most: f32,
+    price: f64,
+}
+
+impl PartialEq for Part {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+impl Eq for Part {}
+impl PartialOrd for Part {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Part {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.bound.total_cmp(&other.bound)
+    }
+}
+
+/// The views that can join a set, by what they cost, the dearest first.
+struct Rest {
+    views: Vec<(f64, usize)>,
+    /// What a set can be worth without paying: the set's score and what's cheap.
+    free: f64,
+    /// For each place and start.
+    prices: Vec<f64>,
+    /// What each view adds to the set by itself. It adds less to a larger one.
+    gains: Vec<f64>,
+}
+
+impl Rest {
+    /// The highest score with the view at `n` and `more - 1` after it.
+    fn bound(&self, n: usize, more: usize) -> f64 {
+        let dear = self.views[n..].iter().take(more);
+        self.free + dear.map(|v| v.0).sum::<f64>()
+    }
+}
+
+/// The parts that nobody works on yet.
+#[derive(Default)]
+struct Queue {
+    parts: BinaryHeap<Part>,
+    /// The bound of what each core works on.
+    busy: Vec<Option<f64>>,
+}
+
+/// Finds the best set of a few views, and skips the sets that can't be it, going by prices: see
+/// `price`.
 struct Search<'a, C> {
     views: &'a [View],
     collide: &'a C,
     start: f64,
-    /// The views that can join those that are in every set.
-    free: Vec<usize>,
-    until: Instant,
+    watch: &'a Watch,
     best: Mutex<(f64, Vec<usize>)>,
     /// The score in `best`, to look at without waiting.
     best_bits: AtomicU64,
-    late: AtomicBool,
-    /// What each view costs, the highest of these, and what's worth something at no price.
-    prices: Vec<f64>,
-    dearest: f64,
-    rest: f64,
+    queue: Mutex<Queue>,
+    changed: Condvar,
+    /// How many cores wait for a part.
+    idle: AtomicUsize,
+    pairs: Pairs,
+}
+
+/// How often each first camera's prices are adjusted.
+const TRIES: usize = 6;
+
+/// Added to limits, so that rounding never makes one too low.
+const ROUNDING: f64 = 1e-6;
+
+/// How much each view adds next to each other one. It's never more next to several, so these rule out
+/// most sets without a look at the field.
+#[derive(Default)]
+struct Pairs {
+    /// Where each view is in `gains`, if it is.
+    row: Vec<Option<u32>>,
+    size: usize,
+    gains: Vec<f32>,
+}
+
+impl Pairs {
+    fn row(&self, i: usize) -> Option<&[f32]> {
+        let row = (*self.row.get(i)?)? as usize;
+        Some(&self.gains[row * self.size..][..self.size])
+    }
 }
 
 impl<'a, C: Fn(usize, usize) -> bool + Sync> Search<'a, C> {
-    fn new(views: &'a [View], collide: &'a C, start: f64, time: Duration) -> Self {
+    fn new(views: &'a [View], collide: &'a C, start: f64, watch: &'a Watch) -> Self {
         Self {
             views,
             collide,
             start,
-            free: vec![],
-            until: Instant::now() + time,
+            watch,
             best: Mutex::new((0.0, vec![])),
             best_bits: AtomicU64::new(0),
-            late: AtomicBool::new(false),
-            prices: vec![],
-            dearest: 0.0,
-            rest: 0.0,
+            queue: Mutex::default(),
+            changed: Condvar::new(),
+            idle: AtomicUsize::new(0),
+            pairs: Pairs::default(),
         }
     }
 
     /// The best set of `cameras` views with the first `fixed` in it, its score, and how much higher
-    /// one could be at most.
-    fn run(mut self, fixed: usize, cameras: usize) -> (Vec<usize>, f64, f64) {
+    /// one could be at most. Tries everything if it has to `prove` that it's the best.
+    fn run(mut self, fixed: usize, cameras: usize, prove: bool) -> (Vec<usize>, f64, f64) {
         let nothing = Together::nothing(&self.views[0], self.start);
         let base = (0..fixed).fold(nothing, |t, i| t.plus(i, &self.views[i]));
         let more = cameras - fixed;
@@ -1110,118 +1373,399 @@ impl<'a, C: Fn(usize, usize) -> bool + Sync> Search<'a, C> {
             return (base.set, base.score, 0.0);
         }
         let apart = |i: &usize| !(0..fixed).any(|f| (self.collide)(f, *i));
-        self.free = (fixed..self.views.len()).filter(apart).collect();
-        let gains = parallel(&self.free, |&i| base.gain(&self.views[i]));
-        let mut first: Vec<_> = gains.into_iter().zip(self.free.iter().copied()).collect();
-        first.sort_by(|a, b| b.0.total_cmp(&a.0));
-        self.quickly(&base, more, &first);
-        self.price(&base.set, more);
-        let limit = self.priced(&base.set, more, self.dearest);
-        let priced = |i: usize| {
-            self.priced(&base.set, more - 1, self.dearest) + self.prices.get(i).unwrap_or(&0.0)
-        };
-        first.retain(|&(_, i)| !self.hopeless(priced(i)));
-        let numbers: Vec<usize> = (0..first.len()).collect();
-        // What's left when time runs out
-        let most = parallel(&numbers, |&n| {
-            let (gain, i) = first[n];
-            let bound = (base.score + bound(&first[n..], more)).min(priced(i));
-            if self.hopeless(bound) {
-                return 0.0;
-            }
-            let one = base.with(i, gain, &self.views[i]);
-            self.deeper(&one, more - 1, &first[n + 1..], bound)
-        });
+        let free: Vec<usize> = (fixed..self.views.len()).filter(apart).collect();
+        self.quickly(&base, more, &free);
+        let same = vec![0.5; base.places.len() + base.starts.len()];
+        let rest = Arc::new(self.price(&base, more, free, same, 400, true));
+        if !prove {
+            let limit = if rest.views.is_empty() {
+                0.0
+            } else {
+                rest.bound(0, more)
+            };
+            let best = self.best.into_inner().expect("no panic");
+            return (best.1, best.0, (limit - best.0).max(0.0));
+        }
+        if more > 1 {
+            self.pairs = self.pair_up(&base, &rest);
+        }
+        let now = Arc::new(base);
+        let mut queue = Queue::default();
+        // Each view is a part, with the views after it
+        let choices = self.choices(&rest);
+        for n in 0..(choices.len() + 1).saturating_sub(more) {
+            queue.parts.push(Part {
+                bound: rest.bound(n, more),
+                now: now.clone(),
+                more,
+                rest: choices[n..].to_vec(),
+                free: rest.free,
+                first: Some(rest.clone()),
+            });
+        }
+        let cores: Vec<usize> = (0..crate::parallel::cores()).collect();
+        queue.busy = vec![None; cores.len()];
+        *self.queue.lock().expect("no panic") = queue;
+        parallel(&cores, |&core| self.work(core));
+        let limit = self.limit(&self.queue.lock().expect("no panic"));
         let best = self.best.into_inner().expect("no panic");
-        let most = most.into_iter().fold(0.0, f64::max).min(limit);
-        (best.1, best.0, (most - best.0).max(0.0))
+        (best.1, best.0, (limit - best.0).max(0.0))
     }
 
-    /// Finds a price for every place and start, so that the prices of what cameras see limit what
-    /// a set of them can be worth. At a price from 0 to 1, a place is never worth more than its
-    /// price times what each camera gets from it alone, plus the rest of what's possible there.
-    fn price(&mut self, fixed: &[usize], more: usize) {
-        let (places, starts) = (self.views[0].tags.len(), self.views[0].starts.len());
-        let all: Vec<usize> = (0..self.views.len()).collect();
-        let share = 1.0 / places as f64;
-        let most: Vec<f64> = (0..places + starts)
-            .map(|p| match p.checked_sub(places) {
-                None => share * value(self.views.iter().fold(0, |t, v| t | v.tags[p])),
-                Some(s) => self.start * self.views.iter().map(|v| v.starts[s]).fold(0.0, f64::max),
-            })
-            .collect();
-        let worth = |i: usize, p: usize| match p.checked_sub(places) {
-            None => share * value(self.views[i].tags[p]),
-            Some(s) => self.start * self.views[i].starts[s],
-        };
-        let best = f64::from_bits(self.best_bits.load(Ordering::Relaxed));
-        let mut price = vec![0.5; places + starts];
-        let mut lowest = f64::INFINITY;
-        let mut found = (0.0, vec![]);
-        let (mut step, mut tries) = (1.0, 0);
-        for _ in 0..400 {
-            if step < 0.01 || Instant::now() > self.until {
-                break;
+    fn pair_up(&self, base: &Together, rest: &Rest) -> Pairs {
+        let views: Vec<usize> = rest.views.iter().map(|v| v.1).collect();
+        let size = views.len();
+        let numbers: Vec<usize> = (0..size).collect();
+        let half = parallel(&numbers, |&n| {
+            if self.watch.stopped() {
+                return vec![];
             }
-            let of = parallel(&all, |&i| {
-                price
-                    .iter()
-                    .enumerate()
-                    .map(|(p, c)| c * worth(i, p))
-                    .sum::<f64>()
-            });
-            let mut order = self.free.clone();
-            let n = more.min(order.len());
-            if n < order.len() {
-                order.select_nth_unstable_by(n, |&a, &b| of[b].total_cmp(&of[a]));
+            let one = base.with(views[n], rest.gains[n], &self.views[views[n]]);
+            let after = views[n + 1..].iter();
+            after.map(|&o| one.gain(&self.views[o])).collect::<Vec<_>>()
+        });
+        if self.watch.stopped() {
+            return Pairs::default();
+        }
+        let mut gains = vec![0.0; size * size];
+        for (a, row) in half.iter().enumerate() {
+            for (b, gain) in (a + 1..).zip(row) {
+                gains[a * size + b] = (gain + ROUNDING) as f32;
+                // Both orders end up with the same score
+                let other = gain + rest.gains[a] - rest.gains[b];
+                gains[b * size + a] = (other + ROUNDING) as f32;
             }
-            let set = [fixed, &order[..n]].concat();
-            let rest: f64 = price.iter().zip(&most).map(|(c, m)| (1.0 - c) * m).sum();
-            let limit = rest + set.iter().map(|&i| of[i]).sum::<f64>();
-            if limit < lowest - 1e-9 {
-                lowest = limit;
-                found = (rest, of);
-                tries = 0;
+        }
+        let mut row = vec![None; self.views.len()];
+        for (n, &i) in views.iter().enumerate() {
+            row[i] = Some(n as u32);
+        }
+        Pairs { row, size, gains }
+    }
+
+    /// The highest score that any set can still have. 0 if there's nothing left to try.
+    fn limit(&self, queue: &Queue) -> f64 {
+        let busy = queue.busy.iter().flatten().copied();
+        let left = busy.chain(queue.parts.peek().map(|p| p.bound));
+        left.filter(|b| !self.hopeless(*b)).fold(0.0, f64::max)
+    }
+
+    /// Tries one part after another, the most promising ones first.
+    fn work(&self, core: usize) {
+        let mut queue = self.queue.lock().expect("no panic");
+        loop {
+            if self.watch.stopped() {
+                self.changed.notify_all();
+                return;
+            }
+            queue.busy[core] = None;
+            if let Some(part) = queue.parts.pop() {
+                if self.hopeless(part.bound) {
+                    // So is everything after it
+                    queue.parts.clear();
+                    continue;
+                }
+                queue.busy[core] = Some(part.bound);
+                let best = f64::from_bits(self.best_bits.load(Ordering::Relaxed));
+                let gap = (self.limit(&queue) - best).max(0.0) / best.max(1e-9);
+                self.watch.update(|p| p.gap = Some(gap));
+                drop(queue);
+                self.deeper(part);
+                queue = self.queue.lock().expect("no panic");
+                continue;
+            }
+            if queue.busy.iter().all(Option::is_none) {
+                self.changed.notify_all();
+                return;
+            }
+            self.idle.fetch_add(1, Ordering::Relaxed);
+            queue = self.changed.wait(queue).expect("no panic");
+            self.idle.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    fn choices(&self, rest: &Rest) -> Vec<Choice> {
+        let each = rest.views.iter().zip(&rest.gains);
+        let each = each.map(|(&(price, view), gain)| Choice {
+            view,
+            row: self.pairs.row.get(view).copied().flatten().unwrap_or(0),
+            most: (gain + ROUNDING) as f32,
+            price,
+        });
+        each.collect()
+    }
+
+    /// Tries every set in a part, but leaves some of it to cores that have nothing to do.
+    fn deeper(&self, mut part: Part) {
+        let more = part.more - 1;
+        if more == 0 {
+            return self.last(&part.now, part.rest);
+        }
+        while part.rest.len() > more && !self.watch.stopped() {
+            let one = if part.first.is_some() {
+                part.rest.remove(0)
             } else {
-                tries += 1;
-                if tries == 8 {
-                    (step, tries) = (step / 2.0, 0);
+                let all = part.rest.iter().enumerate();
+                let best = all.max_by(|a, b| a.1.most.total_cmp(&b.1.most));
+                let n = best.expect("there are some").0;
+                part.rest.swap_remove(n)
+            };
+            let highest = part.now.score + f64::from(one.most) * part.more as f64;
+            if part.first.is_none() && self.hopeless(highest) {
+                return;
+            }
+            let i = one.view;
+            let gain = part.now.gain(&self.views[i]);
+            self.next_to(i, gain, &mut part.rest);
+            let score = part.now.score + gain;
+            let after = self.after(&part, one, score, more);
+            if part.first.is_none() && self.idle.load(Ordering::Relaxed) > 0 {
+                let rest = std::mem::take(&mut part.rest);
+                if rest.len() > more {
+                    self.queue.lock().expect("no panic").parts.push(Part {
+                        bound: part.bound.min(highest),
+                        now: part.now.clone(),
+                        rest,
+                        first: None,
+                        ..part
+                    });
+                    self.changed.notify_one();
                 }
             }
-            // Cheaper where they see more than there is, and dearer where they see less
-            let over: Vec<f64> = (0..price.len())
-                .map(|p| set.iter().map(|&i| worth(i, p)).sum::<f64>() - most[p])
-                .collect();
-            // A start is worth far more than one place, so each moves by its own measure
-            let ease = |p: usize| 1.0 / most[p].max(1e-12);
-            let size: f64 = (0..over.len()).map(|p| over[p] * over[p] * ease(p)).sum();
-            if size < 1e-18 || limit <= best {
+            if after.len() >= more {
+                let mut next = Part {
+                    bound: part.bound,
+                    now: Arc::new(part.now.with(i, gain, &self.views[i])),
+                    more,
+                    rest: after,
+                    free: part.free + one.price,
+                    first: None,
+                };
+                if let Some(rest) = part.first.as_ref().filter(|_| more > 1) {
+                    let views = next.rest.iter().map(|c| c.view).collect();
+                    let prices = rest.prices.clone();
+                    let rest = self.price(&next.now, more, views, prices, TRIES, false);
+                    (next.rest, next.free) = (self.choices(&rest), rest.free);
+                }
+                if next.rest.len() >= more {
+                    self.deeper(next);
+                }
+            }
+            if part.first.is_some() {
+                return;
+            }
+        }
+    }
+
+    /// Lowers what others can add, knowing what a view does: at most that, and what they would add
+    /// next to it. That rules out most of those that see nearly the same.
+    fn next_to(&self, view: usize, gain: f64, others: &mut [Choice]) {
+        if let Some(row) = self.pairs.row(view) {
+            let gain = (gain + ROUNDING) as f32;
+            for o in others {
+                o.most = o.most.min(gain + row[o.row as usize]);
+            }
+        }
+    }
+
+    /// The views that can still join after one did, with `more` left to join.
+    fn after(&self, part: &Part, one: Choice, score: f64, more: usize) -> Vec<Choice> {
+        let row = self.pairs.row(one.view);
+        let next = |c: &Choice| Choice {
+            most: row.map_or(c.most, |row| c.most.min(row[c.row as usize])),
+            ..*c
+        };
+        let mut all: Vec<Choice> = part.rest.iter().map(next).collect();
+        let least = self.least();
+        let others = (more - 1) as f64;
+        for _ in 0..2 {
+            let most = all.iter().map(|c| c.most).fold(0.0, f32::max);
+            let dear = all.iter().map(|c| c.price).fold(0.0, f64::max);
+            let left = (least - score - others * f64::from(most)) as f32;
+            let price = least - part.free - one.price - others * dear;
+            all.retain(|c| c.most > left && c.price > price);
+        }
+        all.retain(|c| !(self.collide)(one.view, c.view));
+        all
+    }
+
+    /// The best view to complete a set with.
+    fn last(&self, now: &Together, mut rest: Vec<Choice>) {
+        let mut best = (0.0, None);
+        while let Some(n) = (0..rest.len()).max_by(|&a, &b| rest[a].most.total_cmp(&rest[b].most)) {
+            let Choice { view, most, .. } = rest.swap_remove(n);
+            if f64::from(most) <= best.0 || self.hopeless(now.score + f64::from(most)) {
                 break;
             }
-            let by = step * (limit - best) / size;
+            let gain = now.gain(&self.views[view]);
+            if gain > best.0 {
+                best = (gain, Some(view));
+            }
+            self.next_to(view, gain, &mut rest);
+            let least = best.0.max(self.least() - now.score) as f32;
+            rest.retain(|c| c.most > least);
+        }
+        if let (gain, Some(i)) = best {
+            self.found(now.score + gain, &[now.set.as_slice(), &[i]].concat());
+        }
+    }
+
+    /// Finds a price for every place and start, so that the prices of what views add limit what a
+    /// set of them can be worth: at a price from 0 to 1, a place is never worth more than its price
+    /// times what each view adds there alone, plus the rest of what's possible there. Leaves out the
+    /// views that can't be in a better set.
+    fn price(
+        &self,
+        now: &Together,
+        more: usize,
+        mut views: Vec<usize>,
+        mut price: Vec<f64>,
+        tries: usize,
+        alone: bool,
+    ) -> Rest {
+        let places = now.places.len();
+        let share = 1.0 / places as f64;
+        let gets =
+            |has: u32, code: Code| share * f64::from(now.worth[usize::from(code)] - has) / ONE;
+        // What each view adds, times the prices
+        let costs = |i: usize, price: &[f64]| {
+            let v = &self.views[i];
+            let field = added_at(now, v, price);
+            let starts = now.starts.iter().zip(&v.starts).zip(&price[places..]);
+            let starts: f64 = starts.map(|((s, v), c)| c * (v - s).max(0.0)).sum();
+            share * field + self.start * starts
+        };
+        let most = |views: &[usize]| -> Vec<f64> {
+            let mut tags: Vec<Code> = now.places.iter().map(|p| p.0).collect();
+            let mut starts = now.starts.clone();
+            for v in views.iter().map(|&i| &self.views[i]) {
+                tags.iter_mut().zip(&v.tags).for_each(|(t, v)| *t |= v);
+                (starts.iter_mut().zip(&v.starts)).for_each(|(s, v)| *s = s.max(*v));
+            }
+            let field = tags.iter().zip(&now.places);
+            let field = field.map(|(t, (_, has))| gets(*has, *t));
+            let starts = starts.iter().zip(&now.starts);
+            field
+                .chain(starts.map(|(s, h)| self.start * (s - h)))
+                .collect()
+        };
+        let mut possible = most(&views);
+        let mut best = Rest {
+            views: vec![],
+            free: f64::INFINITY,
+            prices: vec![],
+            gains: vec![],
+        };
+        let mut lowest = f64::INFINITY;
+        let (mut step, mut worse) = (1.0, 0);
+        for _ in 0..tries {
+            let cost: Vec<f64> = if alone {
+                parallel(&views, |&i| costs(i, &price))
+            } else {
+                views.iter().map(|&i| costs(i, &price)).collect()
+            };
+            let mut order: Vec<(f64, usize)> =
+                cost.into_iter().zip(views.iter().copied()).collect();
+            order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            let each = price.iter().zip(&possible);
+            let free = now.score + each.map(|(c, m)| (1.0 - c) * m).sum::<f64>();
+            let rest = Rest {
+                views: order,
+                free,
+                prices: price.clone(),
+                gains: vec![],
+            };
+            if rest.views.len() < more {
+                return Rest {
+                    views: vec![],
+                    ..rest
+                };
+            }
+            let limit = rest.bound(0, more);
+            let set: Vec<usize> = rest.views[..more].iter().map(|v| v.1).collect();
+            // With the dearest others, even
+            let others = free + rest.views[..more - 1].iter().map(|v| v.0).sum::<f64>();
+            let keep = (rest.views.iter())
+                .take_while(|v| !self.hopeless(others + v.0))
+                .count();
+            if limit < lowest - 1e-9 {
+                (lowest, worse) = (limit, 0);
+                best = rest;
+            } else {
+                worse += 1;
+                if worse == if alone { 8 } else { 3 } {
+                    (step, worse) = (step / 2.0, 0);
+                }
+                if keep < views.len() {
+                    // These prices are worse on the whole, but still rule out some views
+                    let gone: std::collections::HashSet<usize> =
+                        rest.views[keep..].iter().map(|v| v.1).collect();
+                    best.views.retain(|v| !gone.contains(&v.1));
+                }
+            }
+            if keep < views.len() {
+                let stay: std::collections::HashSet<usize> = if lowest == limit {
+                    best.views.truncate(keep);
+                    best.views.iter().map(|v| v.1).collect()
+                } else {
+                    best.views.iter().map(|v| v.1).collect()
+                };
+                views.retain(|i| stay.contains(i));
+                if views.len() < more {
+                    best.views.clear();
+                    return best;
+                }
+                possible = most(&views);
+            }
+            let score = f64::from_bits(self.best_bits.load(Ordering::Relaxed));
+            if step < 0.01 || limit <= score || self.watch.stopped() {
+                break;
+            }
+            // Cheaper where they see more than there is, and dearer where they see less
+            let mut over: Vec<f64> = possible.iter().map(|m| -m).collect();
+            for v in set.iter().map(|&i| &self.views[i]) {
+                let (field, starts) = over.split_at_mut(places);
+                let seen = now.places.iter().zip(&v.tags);
+                for (o, (&(t, has), v)) in field.iter_mut().zip(seen) {
+                    *o += gets(has, t | v);
+                }
+                for (o, (s, v)) in starts.iter_mut().zip(now.starts.iter().zip(&v.starts)) {
+                    *o += self.start * (v - s).max(0.0);
+                }
+            }
+            // A start is worth far more than one place, so each moves by its own measure
+            let ease = |p: usize| 1.0 / possible[p].max(1e-12);
+            let size: f64 = (0..over.len()).map(|p| over[p] * over[p] * ease(p)).sum();
+            if size < 1e-18 {
+                break;
+            }
+            let by = step * (limit - score) / size;
             for (p, c) in price.iter_mut().enumerate() {
                 *c = (*c - by * over[p] * ease(p)).clamp(0.0, 1.0);
             }
         }
-        if lowest.is_finite() {
-            self.dearest = self.free.iter().map(|&i| found.1[i]).fold(0.0, f64::max);
-            (self.rest, self.prices) = found;
-        }
-    }
-
-    /// The most that a set can be worth with `more` cameras added, going by the prices.
-    fn priced(&self, set: &[usize], more: usize, dearest: f64) -> f64 {
-        if self.prices.is_empty() {
-            return f64::INFINITY;
-        }
-        self.rest + set.iter().map(|&i| self.prices[i]).sum::<f64>() + more as f64 * dearest
+        best.gains = if alone {
+            parallel(&best.views, |v| now.gain(&self.views[v.1]))
+        } else {
+            let gains = best.views.iter().map(|v| now.gain(&self.views[v.1]));
+            gains.collect()
+        };
+        best
     }
 
     fn hopeless(&self, bound: f64) -> bool {
-        bound <= f64::from_bits(self.best_bits.load(Ordering::Relaxed)) + CLOSE_ENOUGH
+        bound <= self.least()
+    }
+
+    /// What a set has to be better than.
+    fn least(&self) -> f64 {
+        f64::from_bits(self.best_bits.load(Ordering::Relaxed)) + CLOSE_ENOUGH
     }
 
     fn found(&self, score: f64, set: &[usize]) {
+        if !set.is_empty() && score <= f64::from_bits(self.best_bits.load(Ordering::Relaxed)) {
+            return;
+        }
         let mut best = self.best.lock().expect("no panic");
         if score > best.0 || best.1.is_empty() {
             *best = (score, set.to_vec());
@@ -1229,12 +1773,16 @@ impl<'a, C: Fn(usize, usize) -> bool + Sync> Search<'a, C> {
         }
     }
 
-    /// A good set to compare with: from a few beginnings, each camera in turn gets the best place
-    /// next to the others, until none moves.
-    fn quickly(&self, base: &Together, cameras: usize, first: &[(f64, usize)]) {
-        let step = (first.len() / 40).max(1);
-        for (_, begin) in first.iter().step_by(step).take(12) {
-            let mut set = vec![*begin];
+    /// Good sets to compare with: from many beginnings, each camera in turn gets the best place next
+    /// to the others, until none moves.
+    fn quickly(&self, base: &Together, cameras: usize, free: &[usize]) {
+        let gains = parallel(free, |&i| base.gain(&self.views[i]));
+        let mut first: Vec<_> = gains.into_iter().zip(free.iter().copied()).collect();
+        first.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let step = (first.len() / 80).max(1);
+        let begin: Vec<usize> = first.iter().step_by(step).map(|f| f.1).take(48).collect();
+        parallel(&begin, |&begin| {
+            let mut set = vec![begin];
             let mut before = f64::NEG_INFINITY;
             loop {
                 let mut score = 0.0;
@@ -1244,15 +1792,11 @@ impl<'a, C: Fn(usize, usize) -> bool + Sync> Search<'a, C> {
                     } else if slot + 1 == cameras {
                         break;
                     }
-                    let others = set
-                        .iter()
-                        .fold(base.clone(), |t, &i| t.plus(i, &self.views[i]));
-                    let all: Vec<usize> = (self.free.iter().copied())
-                        .filter(|&i| !set.iter().any(|&o| (self.collide)(i, o)))
-                        .collect();
-                    let gains = parallel(&all, |&i| others.gain(&self.views[i]));
-                    let best = gains.iter().zip(all).max_by(|a, b| a.0.total_cmp(b.0));
-                    let Some((gain, i)) = best else {
+                    let others = (set.iter()).fold(base.clone(), |t, &i| t.plus(i, &self.views[i]));
+                    let all = free.iter().copied();
+                    let all = all.filter(|&i| !set.iter().any(|&o| (self.collide)(i, o)));
+                    let all = all.map(|i| (others.gain(&self.views[i]), i));
+                    let Some((gain, i)) = all.max_by(|a, b| a.0.total_cmp(&b.0)) else {
                         return;
                     };
                     set.push(i);
@@ -1261,73 +1805,13 @@ impl<'a, C: Fn(usize, usize) -> bool + Sync> Search<'a, C> {
                 if set.len() == cameras && score > 0.0 {
                     self.found(score, &[base.set.as_slice(), &set].concat());
                 }
-                if score <= before + 1e-12 || Instant::now() > self.until {
-                    break;
+                if score <= before + 1e-12 || self.watch.stopped() {
+                    return;
                 }
                 before = score;
             }
-        }
+        });
     }
-
-    /// Tries every set with `more` more cameras out of `rest`, which has what each could add at
-    /// most, the best first. Returns how good a set that it didn't get to could be.
-    fn deeper(&self, now: &Together, more: usize, rest: &[(f64, usize)], bound_here: f64) -> f64 {
-        if more == 0 {
-            self.found(now.score, &now.set);
-            return 0.0;
-        }
-        if self.late.load(Ordering::Relaxed) || Instant::now() > self.until {
-            self.late.store(true, Ordering::Relaxed);
-            return bound_here;
-        }
-        let fits = |i: usize| !now.set.iter().any(|&o| (self.collide)(i, o));
-        if more == 1 {
-            let mut best = (0.0, None);
-            for &(most, i) in rest {
-                if most <= best.0 || self.hopeless(now.score + most) {
-                    break;
-                }
-                let priced = self.priced(&now.set, 0, 0.0) + self.prices.get(i).unwrap_or(&0.0);
-                if fits(i) && !self.hopeless(priced) {
-                    let gain = now.gain(&self.views[i]);
-                    if gain > best.0 {
-                        best = (gain, Some(i));
-                    }
-                }
-            }
-            if let (gain, Some(i)) = best {
-                self.found(now.score + gain, &[now.set.as_slice(), &[i]].concat());
-            }
-            return 0.0;
-        }
-        let mut next: Vec<(f64, usize)> = (rest.iter())
-            .filter(|r| fits(r.1))
-            .map(|&(_, i)| (now.gain(&self.views[i]), i))
-            .collect();
-        next.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let dearest = next.iter().filter_map(|n| self.prices.get(n.1));
-        let dearest = dearest.copied().fold(0.0, f64::max);
-        let here = self.priced(&now.set, more - 1, dearest);
-        let mut left: f64 = 0.0;
-        for (n, &(gain, i)) in next.iter().enumerate() {
-            let bound = now.score + bound(&next[n..], more);
-            if self.hopeless(bound) {
-                break;
-            }
-            let bound = bound.min(here + self.prices.get(i).unwrap_or(&0.0));
-            if self.hopeless(bound) {
-                continue;
-            }
-            let with = now.with(i, gain, &self.views[i]);
-            left = left.max(self.deeper(&with, more - 1, &next[n + 1..], bound));
-        }
-        left
-    }
-}
-
-/// The most that the first `n` of them add, which are the best ones.
-fn bound(sorted: &[(f64, usize)], n: usize) -> f64 {
-    sorted.iter().take(n).map(|g| g.0).sum()
 }
 
 #[cfg(test)]
@@ -1335,8 +1819,7 @@ mod tests {
     use super::*;
     use lodestone_common::field::{DEFAULT_LAYOUT, resolve_layout, visible_tags};
     use lodestone_common::{Settings, config::Config};
-
-    const TIME: Duration = Duration::from_secs(2);
+    use std::time::Instant;
 
     fn field() -> Field {
         let source = resolve_layout(DEFAULT_LAYOUT, &[]).unwrap();
@@ -1372,6 +1855,8 @@ mod tests {
                 vertical: 56.0,
             },
             cameras,
+            cooler: true,
+            prove: true,
             fixed: vec![],
             height: 0.5,
             lowest: 0.2,
@@ -1510,7 +1995,7 @@ mod tests {
         };
         assert!(hidden(&s, 3.0, 0.2, 0.2) && !hidden(&s, 3.0, 0.3, 1.1));
         assert!(!hidden(&s, -3.0, 0.2, 0.2), "it's in front");
-        for m in solve(&field, &r, TIME)
+        for m in solve(&field, &r, &Watch::default())
             .unwrap()
             .iter()
             .flat_map(|f| &f.plan.mounts)
@@ -1527,11 +2012,15 @@ mod tests {
         // It covers everything
         r.areas[0].bottom = 0.0;
         r.areas[0].length = 1.0;
-        let none = solve(&field, &r, TIME).unwrap_err();
+        let none = solve(&field, &r, &Watch::default()).unwrap_err();
         assert!(none.contains("no spot"), "{none}");
         r.areas.clear();
         r.height = 0.4;
-        assert!(solve(&field, &r, TIME).unwrap_err().contains("tall"));
+        assert!(
+            solve(&field, &r, &Watch::default())
+                .unwrap_err()
+                .contains("tall")
+        );
     }
 
     #[test]
@@ -1540,8 +2029,30 @@ mod tests {
         let mut before = 0.0;
         for n in 1..=3 {
             let time = std::time::Instant::now();
-            let all = solve(&field, &request(n), TIME).unwrap();
-            println!("{n}: {:.1?}", time.elapsed());
+            let watch = Watch::default();
+            let all = std::thread::scope(|s| {
+                let found = s.spawn(|| solve(&field, &request(n), &watch).unwrap());
+                // The last one doesn't get to the end, but still has good mounts
+                while n == 3 && watch.progress().gap.is_none() && !found.is_finished() {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                if n == 3 {
+                    watch.stop();
+                }
+                found.join().unwrap()
+            });
+            println!("{n}: {:.1?}, gap {:?}", time.elapsed(), all[0].gap);
+            assert!(n == 3 || all.iter().all(|f| f.gap == 0.0));
+            if n == 2 {
+                // Without a proof it finds the same ones
+                let mut quick = request(n);
+                quick.prove = false;
+                let quick = solve(&field, &quick, &Watch::default()).unwrap();
+                assert_eq!(quick.len(), all.len());
+                for (a, b) in quick.iter().zip(&all) {
+                    assert_eq!(a.plan.mounts, b.plan.mounts);
+                }
+            }
             let a = &all.last().unwrap().plan;
             assert!(a.coverage.one > before, "{}", a.coverage.one);
             before = a.coverage.one;
@@ -1554,12 +2065,12 @@ mod tests {
         let field = field();
         let mut r = request(1);
         r.chassis = Chassis::Circle { radius: 0.35 };
-        let m = solve(&field, &r, TIME).unwrap()[0].plan.mounts[0];
+        let m = solve(&field, &r, &Watch::default()).unwrap()[0].plan.mounts[0];
         // From the corner of the square around it
         let from_center = (m.from_front - 0.35).hypot(m.from_left - 0.35);
         assert!(from_center <= 0.3 + 1e-6, "{m:?}");
         r.chassis = Chassis::Circle { radius: 0.05 };
-        assert!(solve(&field, &r, TIME).is_err());
+        assert!(solve(&field, &r, &Watch::default()).is_err());
     }
 
     /// Against every set there is.
@@ -1574,9 +2085,12 @@ mod tests {
         };
         for cameras in 1..=3 {
             let views: Vec<View> = (0..24)
-                .map(|_| View {
-                    tags: (0..40).map(|_| next() & next() & next() & 0xff).collect(),
-                    starts: (0..2).map(|_| (next() % 10) as f64 / 10.0).collect(),
+                .map(|_| {
+                    let tags = (0..40)
+                        .map(|_| (next() & next() & next() & 0xff) as Code)
+                        .collect();
+                    let starts = (0..2).map(|_| (next() % 10) as f64 / 10.0).collect();
+                    View::new(tags, starts)
                 })
                 .collect();
             let collide = |a: usize, b: usize| a / 2 == b / 2;
@@ -1596,8 +2110,9 @@ mod tests {
                         best = best.max(all(&set));
                     }
                 }
-                let search = Search::new(&views, &collide, 0.7, Duration::from_secs(60));
-                let (set, score, gap) = search.run(fixed, cameras as usize);
+                let watch = Watch::default();
+                let search = Search::new(&views, &collide, 0.7, &watch);
+                let (set, score, gap) = search.run(fixed, cameras as usize, true);
                 assert_eq!((gap, set.len()), (0.0, cameras as usize));
                 assert!(fixed == 0 || set[0] == 0);
                 assert!((all(&set) - score).abs() < 1e-9);
@@ -1654,7 +2169,7 @@ mod tests {
         for (name, field) in [("real", real)] {
             for n in 3..=4 {
                 let time = Instant::now();
-                let all = solve(&field, &request(n), Duration::from_secs(4)).unwrap();
+                let all = solve(&field, &request(n), &Watch::default()).unwrap();
                 println!("{name} {n}: {:.1?}", time.elapsed());
                 for f in &all {
                     let c = &f.plan.coverage;
@@ -1708,7 +2223,7 @@ mod tests {
             let time = Instant::now();
             let (rough, gap) = s
                 .look_around()
-                .and_then(|t| s.choose(&t, 1.0, Duration::from_secs(4)))
+                .and_then(|t| s.choose(&t, 1.0, &Watch::default()))
                 .unwrap();
             let fine = s.refine(rough.clone(), 1.0);
             let score = s.score(&fine, &judge, 1.0);
@@ -1752,7 +2267,7 @@ mod tests {
             yaw: 150.0,
         };
         r.fixed = vec![mine];
-        let found = solve(&field, &r, TIME).unwrap();
+        let found = solve(&field, &r, &Watch::default()).unwrap();
         for f in &found {
             assert!((f.plan.mounts[0].yaw - 150.0).abs() < 1e-9);
             assert!((f.plan.mounts[0].from_left - 0.1).abs() < 1e-9);
