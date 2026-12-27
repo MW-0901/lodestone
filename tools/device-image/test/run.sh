@@ -5,7 +5,7 @@
 # and qemu-img.
 #
 # The camera's page is on http://127.0.0.1:5800 and SSH on port 2222: user lodestone, password
-# lodestone. SSH_PORT=2223 uses another port. Everything it prints goes to
+# lodestone. SSH_PORT and PAGE_PORT change the ports. Everything it prints goes to
 # target/image/test/console.log. Ctrl+C stops it.
 set -eu
 engine=${CONTAINER_ENGINE:-podman}
@@ -30,5 +30,5 @@ exec qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a76 -smp 4 -m 2G -acc
     -dtb computer.dtb -kernel kernel -initrd startup.img -append "$options" \
     -drive file=disk.qcow2,format=qcow2,if=none,id=disk \
     -device virtio-blk-device,drive=disk \
-    -netdev user,id=net,hostfwd=tcp:127.0.0.1:${SSH_PORT:-2222}-:22,hostfwd=tcp:127.0.0.1:5800-:5800 \
+    -netdev user,id=net,hostfwd=tcp:127.0.0.1:${SSH_PORT:-2222}-:22,hostfwd=tcp:127.0.0.1:${PAGE_PORT:-5800}-:5800 \
     -device virtio-net-device,netdev=net

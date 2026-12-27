@@ -4,7 +4,7 @@ say() { echo "USB network: $1" > /dev/console; exit; }
 n=0
 until end=$(ip -o -4 address | sed -n 's/^[0-9]*: \([^ ]*\) .* 10\.12\.194\.\([2-9]\|1[0-4]\)\/.*/\1/p') && [ -n "$end" ]; do
     n=$((n + 1))
-    [ $n -lt 90 ] || { ip address > /dev/console; journalctl -b -u usb-network --no-pager > /dev/console; say "no address"; }
+    [ $n -lt 45 ] || { ip address > /dev/console; journalctl -b -u usb-network --no-pager > /dev/console; say "no address"; }
     sleep 2
 done
 [ "$(basename "$(readlink "/sys/class/net/$end/device/driver")")" = cdc_ether ] || say "$end isn't the USB adapter"
@@ -16,7 +16,7 @@ ip netns exec computer ip link set "$end" up
 n=0
 until ip netns exec computer curl -fsS -m 10 http://10.12.194.1:5800/api/pipeline > /dev/null; do
     n=$((n + 1))
-    [ $n -lt 90 ] || say "no page"
+    [ $n -lt 30 ] || say "no page"
     sleep 3
 done
 say works
