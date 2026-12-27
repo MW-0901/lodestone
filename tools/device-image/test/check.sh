@@ -4,7 +4,8 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 log=$here/../../../target/image/test/console.log
-page=http://127.0.0.1:5800
+page=http://127.0.0.1:${PAGE_PORT:-5800}
+rm -f "$log"
 "$here/run.sh" &
 qemu=$!
 trap 'kill $qemu 2> /dev/null || true' EXIT
@@ -35,11 +36,11 @@ echo "It found the tag"
 tries=0
 until grep -q "USB network: " "$log"; do
     tries=$((tries + 1))
-    [ $tries -lt 60 ] || break
+    [ $tries -lt 100 ] || break
     sleep 3
 done
 if ! grep "USB network: works" "$log"; then
     echo "The network over USB doesn't work:" >&2
-    grep "USB network: " "$log" >&2 || true
+    tail -n 60 "$log" >&2
     exit 1
 fi

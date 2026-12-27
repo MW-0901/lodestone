@@ -49,14 +49,15 @@ if ! [ -e $usb ]; then
 fi
 [ -n "$(cat $usb/UDC)" ] || echo "$port" > $usb/UDC
 
-ip link show usb0 > /dev/null 2>&1 || ip link add usb0 type bridge
+# Not usb0: Linux calls adapters that are plugged into the camera that
+ip link show usbc > /dev/null 2>&1 || ip link add usbc type bridge
 for f in rndis ecm; do
-    ip link set "$(cat $usb/functions/$f.0/ifname)" master usb0 up
+    ip link set "$(cat $usb/functions/$f.0/ifname)" master usbc up
 done
-ip address replace 10.12.194.1/28 dev usb0
-ip link set usb0 up
+ip address replace 10.12.194.1/28 dev usbc
+ip link set usbc up
 # Gives the computer an address, but no router or DNS: its internet mustn't go through here
-exec dnsmasq --keep-in-foreground --conf-file=/dev/null --port=0 --interface=usb0 --bind-interfaces \
+exec dnsmasq --keep-in-foreground --conf-file=/dev/null --port=0 --interface=usbc --bind-interfaces \
     --dhcp-range=10.12.194.2,10.12.194.14,255.255.255.240,1h --dhcp-option=3 --dhcp-option=6 \
     --dhcp-authoritative --dhcp-leasefile=/run/usb-network.leases --pid-file
 }
