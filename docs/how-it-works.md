@@ -45,6 +45,17 @@ isn't told anything about its heading. It has only been tried in simulation so f
 | Reacquire | Goes where the robot's pose says a tag should be |
 | Sweep | Searches the whole image, in five positions |
 
+Sometimes a second tag is in view, but too far above or below the first for one strip to hold both.
+With **Alternate between tags** on (**Pipeline tuning** page, off by default), the strip then looks
+at the two places in turn, a frame each, so each is seen about 177 times a second. Lodestone works
+out where the second tag is from its pose, the field layout and the camera's calibration. It only
+bothers with tags that look at least half as big as the biggest one it follows, and if it doesn't
+get a good pose there in 3 frames, it stops trying for half a second.
+
+On a real camera this costs no frames and no latency: 354 fps and 4.0 ms from exposure to pose, on
+or off. Only one of the two tags in that test was real, the other was drawn into the camera's
+pictures, so how much it improves poses isn't known yet.
+
 If the robot sends its own pose back, Lodestone uses it to find tags again sooner. See
 [robotPose](protocol.md#robotpose).
 

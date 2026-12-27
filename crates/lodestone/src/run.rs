@@ -551,6 +551,9 @@ impl Runner {
             self.pipeline.counts.ambiguous += 1;
         }
 
+        // By now the next frame is waiting
+        let age = now - frame.ts - self.ts_offset_s;
+        self.pipeline.tracker.behind = age > 1.5 * self.camera.period();
         let t = self.camera.next_applicable_ts();
         let t_server = self.server_s(self.capture_time(t));
         let (mut y, source) = self.pipeline.next_strip(t, t_server);

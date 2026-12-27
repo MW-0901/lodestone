@@ -1,7 +1,7 @@
 //! The Python's unit tests for these modules, and checks
 //! of the settings file that need no reference.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 use lodestone_common::config::{Config, FIELD_LENGTH_M, FIELD_WIDTH_M, HOLD_TIMING, STRIP_H};
 use lodestone_common::field::{
-    DEFAULT_LAYOUT, Layout, LayoutSource, available_layouts, parse_layout, resolve_layout,
+    DEFAULT_LAYOUT, Layout, LayoutSource, ProjectedTag, available_layouts, parse_layout,
+    resolve_layout, visible_tags,
 };
 use lodestone_common::gate::{TrackGate, model_std_devs};
 use lodestone_common::settings::SettingsStore;
@@ -241,6 +242,93 @@ fn tracker_centers_the_strip() {
             tr.on_frame(&cfg, f64::from(k) * t, y, &tag(c - 20.0, c + 20.0), true);
             assert_eq!(tr.next_strip(&cfg, f64::from(k + 2) * t, None), y);
         }
+    }
+}
+
+/// How many of 360 frames each tag is in, for a robot that stands still. Moves land two frames
+/// later, as they do on the camera.
+fn follow(cfg: &Config, robot: Pose2d, blocked: &[i32]) -> BTreeMap<i32, usize> {
+    let layout = default_layout();
+    let camera = robot.to_matrix() * cfg.robot_to_camera;
+    let mut in_view = visible_tags(cfg, &layout, &camera, 6.0, 75.0);
+    in_view.retain(|s| s.fully_in_frame && s.side_px >= 24.0 && !blocked.contains(&s.tag_id));
+    let mut tr = StripTracker::new(cfg, &layout, 24);
+    let mut strips = VecDeque::from([tr.y, tr.y]);
+    let mut frames = BTreeMap::new();
+    for i in 0..400 {
+        let t = f64::from(i) * cfg.frame_period_s;
+        let y = strips.pop_front().unwrap();
+        let inside =
+            |s: &&ProjectedTag| s.top >= f64::from(y) && s.bottom <= f64::from(y + STRIP_H);
+        let tags: Vec<TagRows> = in_view
+            .iter()
+            .filter(inside)
+            .map(|s| TagRows {
+                tag_id: s.tag_id,
+                top: s.top,
+                bottom: s.bottom,
+                side_px: s.side_px,
+            })
+            .collect();
+        let good = !tags.is_empty();
+        tr.on_frame(cfg, t, y, &tags, good);
+        tr.check_other(cfg, t, y, &tags, good);
+        if i >= 40 {
+            for d in &tags {
+                *frames.entry(d.tag_id).or_insert(0) += 1;
+            }
+        }
+        strips.push_back(tr.next_strip(cfg, t + 2.0 * cfg.frame_period_s, Some(robot)));
+    }
+    frames
+}
+
+#[test]
+fn tracker_alternates_between_tags_that_dont_fit_together() {
+    let mut s = Settings {
+        fx: 951.7,
+        fy: 951.7,
+        mount_pitch: 30.0,
+        mount_up: 0.5,
+        ..Default::default()
+    };
+    // Tags 9 and 10 are too far apart for one strip
+    let robot = Pose2d::new(-5.2705, -0.5345, 60f64.to_radians());
+    let off = Config::from_settings(&s);
+    s.alternate_strips = true;
+    let on = Config::from_settings(&s);
+    assert_eq!(follow(&off, robot, &[]).len(), 1);
+    assert_eq!(
+        follow(&on, robot, &[]),
+        BTreeMap::from([(9, 180), (10, 180)])
+    );
+    // Something is in front of one: nearly all frames go to the other, whichever it is
+    for (blocked, seen) in [(9, 10), (10, 9)] {
+        let frames = follow(&on, robot, &[blocked]);
+        assert_eq!(frames.len(), 1);
+        assert!(frames[&seen] >= 340, "{frames:?}");
+    }
+    assert!(follow(&on, robot, &[9, 10]).is_empty());
+
+    // A pipeline that is behind doesn't move, wherever the strip is
+    let mut tr = StripTracker::new(&on, &default_layout(), 24);
+    let camera = robot.to_matrix() * on.robot_to_camera;
+    let in_view = visible_tags(&on, &default_layout(), &camera, 6.0, 75.0);
+    let tag = in_view.iter().find(|s| s.tag_id == 10).unwrap();
+    let tag = [TagRows {
+        tag_id: 10,
+        top: tag.top,
+        bottom: tag.bottom,
+        side_px: tag.side_px,
+    }];
+    let mut places = Vec::new();
+    for i in 0..12 {
+        let t = f64::from(i) * on.frame_period_s;
+        tr.on_frame(&on, t, tr.y, &tag, true);
+        tr.behind = i >= 4 && i % 4 < 2;
+        let before = tr.y;
+        places.push(tr.next_strip(&on, t, Some(robot)));
+        assert!(i < 2 || (tr.y == before) == tr.behind, "{places:?}");
     }
 }
 

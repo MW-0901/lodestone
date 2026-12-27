@@ -196,6 +196,9 @@ impl Pipeline {
         let useful = self.decision.is_some() || (self.bench && !self.rows.is_empty());
         self.tracker
             .on_frame(&self.cfg, times.ts, strip_y, &self.rows, useful);
+        let good = self.decision.is_some_and(GateDecision::accepted);
+        self.tracker
+            .check_other(&self.cfg, times.ts, strip_y, &self.rows, good);
     }
 
     /// Where the strip should be for the first frame that a move now can still reach.
