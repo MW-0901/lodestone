@@ -1,6 +1,7 @@
 //! Adding a device, putting the Lodestone program on it, and asking how it's doing.
 use crate::Result;
 use crate::control;
+use crate::mounts::Mount;
 use crate::ssh::{Login, Session};
 use crate::store::{Store, load_key};
 use crate::update::{OURS, is_newer};
@@ -85,6 +86,13 @@ pub struct Setup {
     /// It isn't on the floor, where they all start.
     pub mounted: bool,
     pub lens_calibrated: bool,
+    /// What the mount chooser doesn't have to ask for. Only what someone measured.
+    ///
+    /// The frame's length and width, in m.
+    pub frame: Option<[f64; 2]>,
+    pub mount: Option<Mount>,
+    /// The degrees that the picture covers, across and up and down.
+    pub lens: Option<[f64; 2]>,
 }
 
 impl Device {
@@ -161,12 +169,43 @@ fn parse_status(out: &str) -> Status {
         let value = settings[key].as_str().filter(|v| !v.is_empty());
         value.map(str::to_string)
     };
+    // Settings that are still what they all start with can be left out
+    let start = Settings::default();
+    let number = |key: &str, start: f64| settings[key].as_f64().unwrap_or(start);
+    let frame_measured = settings["robot_size_measured"] == true;
+    let mounted = settings["mount_up"].as_f64().is_some_and(|up| up > 0.0);
+    let lens_calibrated = settings["intrinsics_calibrated"] == true;
+    // To the closer side, since the middle of a lens is never exactly in the middle of the picture
+    let covers = |size: f64, middle: f64, focal: f64| {
+        let side = middle.min(size - middle);
+        2.0 * (side / focal).atan().to_degrees()
+    };
     let setup = Setup {
+        frame: frame_measured.then(|| {
+            [
+                number("robot_length_m", start.robot_length_m),
+                number("robot_width_m", start.robot_width_m),
+            ]
+        }),
+        mount: mounted.then(|| Mount {
+            from_front: number("mount_from_front", start.mount_from_front),
+            from_left: number("mount_from_left", start.mount_from_left),
+            up: number("mount_up", start.mount_up),
+            roll: number("mount_roll", start.mount_roll),
+            pitch: number("mount_pitch", start.mount_pitch),
+            yaw: number("mount_yaw", start.mount_yaw),
+        }),
+        lens: lens_calibrated.then(|| {
+            [
+                covers(1280.0, number("cx", start.cx), number("fx", start.fx)),
+                covers(800.0, number("cy", start.cy), number("fy", start.fy)),
+            ]
+        }),
         team: text("team"),
         field: text("field_layout"),
-        frame_measured: settings["robot_size_measured"] == true,
-        mounted: settings["mount_up"].as_f64().is_some_and(|up| up > 0.0),
-        lens_calibrated: settings["intrinsics_calibrated"] == true,
+        frame_measured,
+        mounted,
+        lens_calibrated,
     };
     Status {
         board,
@@ -314,6 +353,26 @@ async fn install_on(ssh: &Session, program: &[u8]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_what_was_measured() {
+        let with =
+            |settings: &str| parse_status(&format!("Pi\n0.5.0\n0\n\n{{}}\n{settings}")).setup;
+        let none = with("{\"mount_yaw\": 5.0, \"fx\": 900.0}");
+        assert!(none.frame.is_none() && none.mount.is_none() && none.lens.is_none());
+        let all = with(
+            "{\"robot_size_measured\": true, \"robot_length_m\": 0.8,\n\"mount_up\": 0.3, \"mount_yaw\": 90,
+             \"intrinsics_calibrated\": true, \"fx\": 951.7, \"fy\": 951.7, \"cx\": 640, \"cy\": 390}",
+        );
+        assert_eq!(all.frame, Some([0.8, Settings::default().robot_width_m]));
+        let mount = all.mount.unwrap();
+        assert_eq!((mount.up, mount.yaw, mount.pitch), (0.3, 90.0, 0.0));
+        let [across, up_down] = all.lens.unwrap();
+        assert!(
+            (across - 67.84).abs() < 0.05 && (up_down - 44.56).abs() < 0.1,
+            "{across} {up_down}"
+        );
+    }
 
     #[test]
     fn status_lines() {

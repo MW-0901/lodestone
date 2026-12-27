@@ -14,10 +14,12 @@ workspace = true
 udisks = ["dep:gio"]
 
 [dependencies]
+flate2 = "1.1"
 getrandom = "0.3"
 gio = { version = "0.22", optional = true }
 lodestone-common = { path = "../common" }
 lodestone-nt = { path = "../nt" }
+nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 mdns-sd = { version = "0.23.1", default-features = false }
 russh = { version = "0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
 semver = "1"
@@ -51,5 +53,4 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [dev-dependencies]
-flate2 = "1.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

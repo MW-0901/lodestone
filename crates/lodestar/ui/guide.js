@@ -53,6 +53,7 @@ function guideSteps() {
     ["Measure where the camera sits", !!(set.frame_measured && set.mounted), () => [
       ok ? p("soft", `Frame size: ${set.frame_measured ? "measured" : "not measured yet"}. Camera: ${set.mounted ? "placed" : "not placed yet"}.`) : null,
       p("", "Measure to the lens from the front left corner of the frame, without bumpers, and up from the floor. If this is wrong, so is every pose."),
+      p("", "Round frame? Put a straight board against the front and another against the left side, at a right angle. Measure from the corner where they meet, and enter the frame's diameter as both its length and its width."),
       p("", "Enter the frame's length and width too, and turn on Frame size is measured."),
       buttons(toCamera("Open Camera mount", "mount")), off]],
     ["Calibrate the lens", !!set.lens_calibrated, () => [

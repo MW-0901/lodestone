@@ -55,6 +55,11 @@ impl Store {
         self.dir.join("images")
     }
 
+    /// Where 3D models of fields are kept.
+    pub fn fields(&self) -> PathBuf {
+        self.dir.join("fields")
+    }
+
     /// Lodestar's own key, made the first time it's needed.
     pub fn key(&self) -> Result<PrivateKey> {
         let path = self.dir.join("id_ed25519");

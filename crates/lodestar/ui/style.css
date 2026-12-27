@@ -125,3 +125,12 @@ progress::-webkit-progress-value{background:var(--brand);border-radius:4px}
 .moments button:hover{background:var(--raised)}
 .moments .dot{flex:none}.moments span:first-child{flex:0 0 58px}
 .shot{display:flex;flex-direction:column;justify-content:center;overflow:hidden}.shot:empty{display:none}.shot figure{margin:0}.shot img{display:block;max-width:100%;border-radius:6px}
+.stack{display:flex;flex-direction:column;gap:12px}
+canvas.field{display:block;width:100%;touch-action:none}
+.mounts>section:first-child{flex:1.3 1 380px}.mounts>section+section{flex:1 1 340px}
+.numbers{gap:10px 14px;align-items:flex-end}.number{flex:0 1 128px}.number select{height:38px;width:100%}.number.wide{flex-basis:220px}
+.plain{padding:6px 0 0;color:var(--ink);font-size:15px}
+.area{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:6px}.area.on{border-color:var(--edge);background:var(--panel)}
+.area .row>button{margin-left:auto;min-height:30px;padding:0 11px}
+.grab{cursor:grab;touch-action:none}
+.options td:first-child button{min-height:32px}.options [aria-pressed=true]{background:var(--picked);border-color:#7f8993}
