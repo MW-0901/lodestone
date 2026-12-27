@@ -1762,26 +1762,29 @@ impl<'a, C: Fn(usize, usize) -> bool + Sync> Search<'a, C> {
         f64::from_bits(self.best_bits.load(Ordering::Relaxed)) + CLOSE_ENOUGH
     }
 
+    /// Only counts what's clearly better, so that rounding doesn't swap equal sets.
     fn found(&self, score: f64, set: &[usize]) {
-        if !set.is_empty() && score <= f64::from_bits(self.best_bits.load(Ordering::Relaxed)) {
+        let now = f64::from_bits(self.best_bits.load(Ordering::Relaxed));
+        if now > 0.0 && self.hopeless(score) {
             return;
         }
         let mut best = self.best.lock().expect("no panic");
-        if score > best.0 || best.1.is_empty() {
+        if score > best.0 + CLOSE_ENOUGH || best.1.is_empty() {
             *best = (score, set.to_vec());
             self.best_bits.store(score.to_bits(), Ordering::Relaxed);
         }
     }
 
     /// Good sets to compare with: from many beginnings, each camera in turn gets the best place next
-    /// to the others, until none moves.
+    /// to the others, until none moves. Which one is picked doesn't depend on what finishes first.
     fn quickly(&self, base: &Together, cameras: usize, free: &[usize]) {
         let gains = parallel(free, |&i| base.gain(&self.views[i]));
         let mut first: Vec<_> = gains.into_iter().zip(free.iter().copied()).collect();
         first.sort_by(|a, b| b.0.total_cmp(&a.0));
         let step = (first.len() / 80).max(1);
         let begin: Vec<usize> = first.iter().step_by(step).map(|f| f.1).take(48).collect();
-        parallel(&begin, |&begin| {
+        let ends = parallel(&begin, |&begin| {
+            let mut best: Option<(f64, Vec<usize>)> = None;
             let mut set = vec![begin];
             let mut before = f64::NEG_INFINITY;
             loop {
@@ -1797,20 +1800,35 @@ impl<'a, C: Fn(usize, usize) -> bool + Sync> Search<'a, C> {
                     let all = all.filter(|&i| !set.iter().any(|&o| (self.collide)(i, o)));
                     let all = all.map(|i| (others.gain(&self.views[i]), i));
                     let Some((gain, i)) = all.max_by(|a, b| a.0.total_cmp(&b.0)) else {
-                        return;
+                        return best;
                     };
                     set.push(i);
                     score = others.score + gain;
                 }
-                if set.len() == cameras && score > 0.0 {
-                    self.found(score, &[base.set.as_slice(), &set].concat());
+                if set.len() == cameras && best.as_ref().is_none_or(|b| score > b.0) {
+                    let mut set = set.clone();
+                    set.sort_unstable();
+                    best = Some((score, set));
                 }
                 if score <= before + 1e-12 || self.watch.stopped() {
-                    return;
+                    return best;
                 }
                 before = score;
             }
         });
+        let mut best: Option<(f64, Vec<usize>)> = None;
+        for (score, set) in ends.into_iter().flatten().filter(|e| e.0 > 0.0) {
+            // The same set's score can differ by rounding
+            let better = best.as_ref().is_none_or(|(most, now)| {
+                score > most + 1e-9 || (score > most - 1e-9 && set < *now)
+            });
+            if better {
+                best = Some((score, set));
+            }
+        }
+        if let Some((score, set)) = best {
+            self.found(score, &[base.set.as_slice(), &set].concat());
+        }
     }
 }
 
@@ -2071,6 +2089,22 @@ mod tests {
         assert!(from_center <= 0.3 + 1e-6, "{m:?}");
         r.chassis = Chassis::Circle { radius: 0.05 };
         assert!(solve(&field, &r, &Watch::default()).is_err());
+    }
+
+    #[test]
+    fn finds_the_same_every_time() {
+        let field = field();
+        let find = |cooler: bool| {
+            let mut r = request(2);
+            (r.prove, r.cooler) = (false, cooler);
+            let found = solve(&field, &r, &Watch::default()).unwrap();
+            let all = found.into_iter().map(|f| (f.plan.mounts, f.gap.to_bits()));
+            all.collect::<Vec<_>>()
+        };
+        let first = find(true);
+        for i in 0..2 {
+            assert!(find(i == 0) == first, "{i}");
+        }
     }
 
     /// Against every set there is.
