@@ -4,7 +4,17 @@
 
 Most tag cameras read the whole image every time. Lodestone reads only a full-width strip of it,
 1280×300 pixels, and moves that strip to follow the tags. The camera spends its time on the rows
-that matter, so your robot gets a new pose about every 3 ms.
+that matter, so your robot gets a new pose about every 3 ms. Each one is about 4 ms old when it
+leaves the camera.
+
+![Lodestone's web page: the strip it reads from the camera's picture, with a tag outlined in it, and the pose on the field, at 354 frames and poses per second](docs/images/web-page.png)
+
+*The camera's web page, following a tag. These are strips from a real camera, played back on a laptop,
+so the latency it shows isn't a camera's.*
+
+Lodestar, the desktop app, also finds the best places for your cameras:
+
+![Lodestar's mount chooser: a robot from above with three cameras, and the field with the spots where they see no tag in red](docs/images/mount-chooser.png)
 
 - **Fast:** 354 frames per second on a Raspberry Pi 5, and a pose from nearly every one while a tag
   is in view.
