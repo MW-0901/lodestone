@@ -1,7 +1,7 @@
 //! The Lodestar window. Everything it does to devices is in `lodestar-core`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use lodestar_core::{
-    Result, bench, config, control, device, discover, flash,
+    Result, bench, config, control, device, discover, field_model, flash, mounts,
     playback::{self, Playback},
     repo, saved,
     store::{Store, Updates},
@@ -359,6 +359,102 @@ fn choose_recording_file(app: AppHandle) -> Result<Option<PathBuf>> {
     path.transpose()
 }
 
+/// The field that the mount chooser shows.
+#[derive(Default)]
+struct OpenField(Mutex<Option<Arc<field_model::Field>>>);
+
+/// The last search for mounts, to see how it's going.
+#[derive(Default)]
+struct MountSearch(Mutex<Arc<mounts::Watch>>);
+
+impl OpenField {
+    fn get(&self) -> Result<Arc<field_model::Field>> {
+        let field = self.0.lock().map_err(|e| e.to_string())?.clone();
+        field.ok_or("Choose a field first.".into())
+    }
+}
+
+#[derive(Serialize)]
+struct Fields {
+    fields: Vec<field_model::Listed>,
+    /// Why there are only the ones on this computer.
+    offline: Option<String>,
+}
+
+#[tauri::command(async)]
+fn fields(store: State<Store>) -> Fields {
+    match field_model::list() {
+        Ok(fields) => Fields {
+            fields,
+            offline: None,
+        },
+        Err(e) => Fields {
+            fields: field_model::kept(&store.fields()),
+            offline: Some(e),
+        },
+    }
+}
+
+#[tauri::command(async)]
+fn choose_field_file(app: AppHandle) -> Result<Option<PathBuf>> {
+    let mut ask = app.dialog().file().set_title("Open a field");
+    ask = ask.add_filter("AdvantageScope's 3D fields", &["zip"]);
+    if let Ok(folder) = downloads(&app) {
+        ask = ask.set_directory(folder);
+    }
+    let chosen = ask.blocking_pick_file();
+    let path = chosen.map(|f| f.into_path().map_err(|e| e.to_string()));
+    path.transpose()
+}
+
+/// Opens a file, or one from the list, which gets downloaded first.
+#[tauri::command(async)]
+fn open_field(
+    store: State<Store>,
+    opened: State<OpenField>,
+    listed: Option<field_model::Listed>,
+    path: Option<PathBuf>,
+) -> Result<field_model::Overview> {
+    let path = match (path, listed) {
+        (Some(path), _) => path,
+        (None, Some(listed)) => field_model::get(&store.fields(), &listed)?,
+        (None, None) => return Err("Choose a field first.".into()),
+    };
+    let field = field_model::Field::open(&path)?;
+    let overview = field.overview();
+    *opened.0.lock().map_err(|e| e.to_string())? = Some(Arc::new(field));
+    Ok(overview)
+}
+
+#[tauri::command(async)]
+fn solve_mounts(
+    opened: State<OpenField>,
+    search: State<MountSearch>,
+    request: mounts::Request,
+) -> Result<Vec<mounts::Found>> {
+    let watch = Arc::new(mounts::Watch::default());
+    *search.0.lock().map_err(|e| e.to_string())? = watch.clone();
+    mounts::solve(&*opened.get()?, &request, &watch)
+}
+
+#[tauri::command]
+fn mounts_progress(search: State<MountSearch>) -> Result<mounts::Progress> {
+    Ok(search.0.lock().map_err(|e| e.to_string())?.progress())
+}
+
+/// Ends the search with the best mounts until now.
+#[tauri::command]
+fn stop_mounts(search: State<MountSearch>) -> Result<()> {
+    search.0.lock().map_err(|e| e.to_string())?.stop();
+    Ok(())
+}
+
+/// What the mounts in `fixed` do.
+#[tauri::command(async)]
+fn score_mounts(opened: State<OpenField>, request: mounts::Request) -> Result<mounts::Plan> {
+    mounts::score(&*opened.get()?, &request)
+}
+
 #[tauri::command(async)]
 fn kept_recordings(app: AppHandle) -> Result<Vec<saved::Kept>> {
     saved::kept(&downloads(&app)?)
@@ -609,6 +705,8 @@ fn main() {
     flash::help();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(OpenField::default())
+        .manage(MountSearch::default())
         .manage(discover::Finder::default())
         .manage(Shipped::default())
         .manage(Flashing::default())
@@ -661,6 +759,13 @@ fn main() {
             open_recording,
             open_recording_file,
             choose_recording_file,
+            fields,
+            choose_field_file,
+            open_field,
+            solve_mounts,
+            mounts_progress,
+            stop_mounts,
+            score_mounts,
             kept_recordings,
             close_recording,
             recording_part,

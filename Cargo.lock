@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "lodestar"
-version = "0.5.0-rc.13"
+version = "0.5.0-rc.14"
 dependencies = [
  "lodestar-core",
  "serde",
@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "lodestar-core"
-version = "0.5.0-rc.13"
+version = "0.5.0-rc.14"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
@@ -2281,6 +2281,7 @@ dependencies = [
  "lodestone-nt",
  "lzma-rust2",
  "mdns-sd",
+ "nalgebra",
  "nix",
  "plist",
  "russh",
@@ -2295,7 +2296,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone"
-version = "0.5.0-rc.13"
+version = "0.5.0-rc.14"
 dependencies = [
  "flate2",
  "jpeg-encoder",
@@ -2312,7 +2313,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-common"
-version = "0.5.0-rc.13"
+version = "0.5.0-rc.14"
 dependencies = [
  "flate2",
  "nalgebra",
@@ -2322,7 +2323,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-napa"
-version = "0.5.0-rc.13"
+version = "0.5.0-rc.14"
 dependencies = [
  "cc",
  "nalgebra",
@@ -2330,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone-nt"
-version = "0.5.0-rc.13"
+version = "0.5.0-rc.14"
 dependencies = [
  "libc",
 ]

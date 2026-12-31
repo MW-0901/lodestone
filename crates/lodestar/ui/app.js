@@ -25,6 +25,8 @@ const NAV = [
     ["software", "Software", "M8 2V10M5 7L8 10L11 7M2 13H14", 1],
     ["recordings", "Recordings", "M2 8A6 6 0 1 0 14 8A6 6 0 1 0 2 8M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8", 1],
     ["logs", "Logs", "M3 2H13V14H3ZM5.5 5H10.5M5.5 8H10.5M5.5 11H8.5", 1]]],
+  ["Misc tools", [
+    ["mounts", "Mount chooser", "M2 5H11V13H2ZM11 7L15 4V14L11 11M6.5 9H6.6", 1]]],
 ];
 const HELP = {
   devices: "The Lodestone devices you've added, and others found on your network.",
@@ -34,6 +36,7 @@ const HELP = {
   match: "What to look at before the robot goes on the field.",
   file: "Plays back a downloaded recording, with no camera connected.",
   results: "Every test you've run on every device, newest first.",
+  mounts: "Finds where to put your cameras, so that they see tags where your autos start and over the rest of the field.",
   about: "Lodestar and Lodestone are free software.",
   health: "Checks the board, camera driver, camera, processor and temperature.",
   capture: "Reads frames as fast as the camera can while moving the strip, and counts any that go missing.",
@@ -120,6 +123,7 @@ function go(page) {
   document.getElementById("main").scrollTop = 0;
   if (page === "devices") { refresh(); look(); }
   else if (page === "file") readKept();
+  else if (page === "mounts") { listFields(); refresh(); }
   else if (S.who && ["page", "capture", "nt", "software", "guide"].includes(page) && !S.busy) check(S.who).then(draw);
 }
 
@@ -171,7 +175,7 @@ const stop = (name) => task(`${name}/stop`, async () => {
 
 function drawNav() {
   document.getElementById("nav").replaceChildren(...NAV.map(([group, items]) => {
-    const title = group === "All devices" || !S.who ? group : group === "Manage" ? `Manage ${nameFor(S.who)}` : `Bench tests on ${nameFor(S.who)}`;
+    const title = group === "All devices" || group === "Misc tools" || !S.who ? group : group === "Manage" ? `Manage ${nameFor(S.who)}` : `Bench tests on ${nameFor(S.who)}`;
     return el("div", {}, el("h3", {}, title), items.map(([page, name, icon, built]) => {
       const run = TESTS[page] && lastRun(page);
       const mark = !built ? ["dim", "Soon"] : page === "usb" ? ["warn", "Untested"] : run ? (run.passed ? ["good", "Passed"] : ["bad", "Failed"]) : ["", ""];
@@ -195,7 +199,7 @@ function draw() {
   const focus = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
   const built = ITEMS.find((i) => i[0] === S.page)[3];
-  const needsDevice = !["devices", "add", "results", "usb", "config", "match", "about", "guide", "file"].includes(S.page);
+  const needsDevice = !["devices", "add", "results", "usb", "config", "match", "about", "guide", "file", "mounts"].includes(S.page);
   let body;
   if (!built) body = p("note", "Not built yet.");
   else if (needsDevice && !S.who) body = el("div", { class: "row" }, p("soft", "Add a device first."), button("Add over the network", () => go("add"), { class: "go" }));
