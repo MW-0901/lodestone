@@ -386,6 +386,11 @@ settings! {
          their room to an edge, so a moving tag has the most room before the next move lands. \
          Off: the legacy behavior, moving only as far as needed to keep tags the edge margin \
          inside (tags enter at an edge and stay near it).";
+    alternate_strips: bool = false,
+        Bool, Live, basic, "tune", "Tracker", "Alternate between tags", "", [], None,
+        "When a useful tag is in view but doesn't fit in the same strip as the others, look at \
+         both places in turn, a frame each. Every tag is then seen half as often, but the pose \
+         doesn't rest on the first ones alone. Off: stay on the best strip.";
 
     // ---- Pose solving ----
     max_single_tag_distance_m: f64 = 6.0,

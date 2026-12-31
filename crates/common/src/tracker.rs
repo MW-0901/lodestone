@@ -2,7 +2,8 @@
 //!
 //! See [`TrackerState`] for the states. The strip follows measured tag rows (shifted
 //! by their image-space row velocity) plus tags that the pose predicts nearby, and
-//! falls back to aiming at predicted tags, then to sweeping the sensor.
+//! falls back to aiming at predicted tags, then to sweeping the sensor. If tags don't all
+//! fit in one strip it can alternate between two: see [`Config::alternate_strips`].
 
 use std::collections::VecDeque;
 
@@ -189,6 +190,18 @@ impl Span {
     }
 }
 
+/// Alternate only for a tag that looks at least this big next to the biggest one in the main
+/// strip: a farther one adds too little to the pose for half of the frames.
+const ALTERNATE_MIN_SIZE: f64 = 0.5;
+/// After the other strip gave nothing (a robot is in the way, say), leave it alone this long.
+const ALTERNATE_RETRY_S: f64 = 0.5;
+
+/// The strip to look at in turn with the main one, and the tags it is for.
+struct OtherStrip {
+    y: i32,
+    tags: Vec<i32>,
+}
+
 struct TagGeometry {
     id: i32,
     position: Vector3<f64>,
@@ -199,6 +212,10 @@ struct TagGeometry {
 pub struct StripTracker {
     /// Strip top row requested last. Set it when something else moves the strip.
     pub y: i32,
+    /// Set it when the pipeline is a frame behind the camera. Moving takes most of a frame's
+    /// time, so while moving every frame it would stay behind, and every pose would be late.
+    /// Alternating then skips a turn.
+    pub behind: bool,
     state: TrackerState,
     min_tag_px: f64,
     tags: Vec<TagGeometry>, // by ID
@@ -209,6 +226,13 @@ pub struct StripTracker {
     target_y: Option<i32>,
     sweep_i: usize,
     sweep_count: u64,
+    other: Option<OtherStrip>,
+    /// While the strip is at `other`: the main strip, to go back to.
+    main_y: Option<i32>,
+    /// While alternating: frames in a row that gave nothing, at the main strip and at `other`.
+    misses: [i64; 2],
+    /// No alternating before this time.
+    other_from: f64,
     last: Vec<Seen>, // in order of first sight, which the Python's sums depend on
 }
 
@@ -227,6 +251,7 @@ impl StripTracker {
         tags.sort_by_key(|t| t.id);
         Self {
             y: STRIP_Y_MAX / 2,
+            behind: false,
             state: TrackerState::Idle,
             min_tag_px: min_tag_px as f64,
             tags,
@@ -235,6 +260,10 @@ impl StripTracker {
             target_y: None,
             sweep_i: 0,
             sweep_count: 0,
+            other: None,
+            main_y: None,
+            misses: [0; 2],
+            other_from: f64::NEG_INFINITY,
             last: Vec::new(),
         }
     }
@@ -281,7 +310,8 @@ impl StripTracker {
             self.state = TrackerState::Tracking;
             self.targeted_frames = 0;
             self.sweep_count = 0;
-        } else {
+        } else if !self.is_other(strip_y) {
+            // At the other strip, nothing says that the main one's tags are lost
             self.frames_without = self.frames_without.map(|n| n + 1);
             let at_target = |y: i32| i64::from((strip_y - y).abs()) <= cfg.target_tolerance_px;
             if self.target_y.is_some_and(at_target) {
@@ -290,9 +320,56 @@ impl StripTracker {
         }
     }
 
+    /// Whether a frame was for the other strip. Both move, so it's the one that is nearer.
+    fn is_other(&self, strip_y: i32) -> bool {
+        let main = self.main_y.unwrap_or(self.y);
+        self.other
+            .as_ref()
+            .is_some_and(|o| (strip_y - o.y).abs() < (strip_y - main).abs())
+    }
+
+    /// Call after `on_frame`, with whether the frame's pose was good enough to send. If one of
+    /// the two strips isn't worth it, stays at the better one for a while.
+    pub fn check_other(
+        &mut self,
+        cfg: &Config,
+        t: f64,
+        strip_y: i32,
+        tags: &[TagRows],
+        good: bool,
+    ) {
+        let at_other = self.is_other(strip_y);
+        let Some(other) = &self.other else {
+            self.misses = [0; 2];
+            return;
+        };
+        let found = !at_other || tags.iter().any(|d| other.tags.contains(&d.tag_id));
+        let misses = &mut self.misses[usize::from(at_other)];
+        if good && found {
+            *misses = 0;
+            return;
+        }
+        *misses += 1;
+        if *misses < cfg.reacquire_wait_frames {
+            return;
+        }
+        if !at_other {
+            if self.misses[1] > 0 {
+                return; // neither works: `on_frame` decides when the tags are lost
+            }
+            self.y = other.y;
+            self.main_y = None;
+        }
+        self.other = None;
+        self.misses = [0; 2];
+        self.other_from = t + ALTERNATE_RETRY_S;
+    }
+
     /// Strip top row to request, for the frame captured at `t_target`.
     pub fn next_strip(&mut self, cfg: &Config, t_target: f64, pose: Option<Pose2d>) -> i32 {
-        let current = self.y;
+        let was_at_other = self.main_y.is_some();
+        let last_y = self.y;
+        let current = self.main_y.take().unwrap_or(self.y);
         let followed = matches!(self.state, TrackerState::Tracking | TrackerState::Coasting);
         let follow = self
             .frames_without
@@ -302,14 +379,29 @@ impl StripTracker {
                 self.state = TrackerState::Coasting;
             }
             let spans = self.spans(cfg, t_target, pose);
-            if let Some(y) = self.best_y(cfg, &spans, current)
-                && (i64::from((y - current).abs()) >= cfg.move_hysteresis_px
-                    || edge_risk(cfg, &spans, current))
+            self.y = match self.best_y(cfg, &spans, current) {
+                Some(y)
+                    if i64::from((y - current).abs()) >= cfg.move_hysteresis_px
+                        || edge_risk(cfg, &spans, current) =>
+                {
+                    y
+                }
+                _ => current,
+            };
+            // Without a pose (always so in bench mode) nothing says which tags are worth it
+            let alternate = cfg.alternate_strips && pose.is_some() && t_target >= self.other_from;
+            self.other = alternate
+                .then(|| self.other_strip(cfg, &spans, self.y))
+                .flatten();
+            if let Some(other) = &self.other
+                && was_at_other == self.behind
             {
-                self.y = y;
+                self.main_y = Some(self.y);
+                self.y = if self.behind { last_y } else { other.y };
             }
             return self.y;
         }
+        self.other = None;
 
         // Lost. Targeted re-acquire if a pose predicts tags and we haven't already spent
         // the targeted budget without success.
@@ -483,6 +575,31 @@ impl StripTracker {
         } else {
             best
         })
+    }
+
+    /// The best strip for the useful tags that the one at `main` misses, if there are any.
+    fn other_strip(&self, cfg: &Config, spans: &[Span], main: i32) -> Option<OtherStrip> {
+        // Half the margin, as in `edge_risk`: a tag just past the margin is still seen
+        let margin = cfg.track_margin_px as f64 / 2.0;
+        let (top, bottom) = (f64::from(main), f64::from(main + STRIP_H));
+        let (seen, missed): (Vec<Span>, Vec<Span>) = spans
+            .iter()
+            .partition(|s| s.top >= top + margin && s.bottom <= bottom - margin);
+        let biggest = seen.iter().map(|s| s.side).fold(0.0, f64::max);
+        // Farther than this, a tag gives no pose by itself
+        let farthest = cfg.camera_matrix[(0, 0)] * cfg.tag_size_m / cfg.max_single_tag_distance_m;
+        let smallest = (ALTERNATE_MIN_SIZE * biggest)
+            .max(self.min_tag_px)
+            .max(farthest);
+        let room = f64::from(STRIP_H) - 2.0 * cfg.track_margin_px as f64;
+        let useful: Vec<Span> = missed
+            .into_iter()
+            .filter(|s| s.side >= smallest && s.bottom - s.top <= room)
+            .collect();
+        let previous = self.other.as_ref().map_or(main, |o| o.y);
+        let y = self.best_y(cfg, &useful, previous)?;
+        let tags = inside(cfg, &useful, y).map(|s| s.tag_id).collect();
+        Some(OtherStrip { y, tags })
     }
 
     fn weight<'a>(&self, spans: impl Iterator<Item = &'a Span>) -> f64 {
