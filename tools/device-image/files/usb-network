@@ -3,6 +3,28 @@
 # Windows takes the first kind (RNDIS), and has the driver. Linux and macOS take the second.
 # The camera is 10.12.194.1: no team has that network, because theirs end at 99.
 set -eu
+# The camera says once that it's connected, and Linux on a computer can miss that: its usbnet driver
+# forgets a change that comes while it handles another. So says it again until the computer sends something.
+announce_again() {
+    port=/sys/class/net/$1
+    changes=
+    while sleep 2; do
+        now=$(cat "$port/carrier_changes")
+        received=$(cat "$port/statistics/rx_packets")
+        if [ "$now" != "$changes" ]; then
+            # The cable was connected or disconnected since the last look
+            changes=$now
+            start=$received
+            quiet=0
+        elif [ "$received" = "$start" ] && [ "$(cat "$port/carrier")" = 1 ]; then
+            quiet=$((quiet + 1))
+            [ $quiet -ge 3 ] || continue
+            ip link set "$1" down
+            ip link set "$1" up
+            quiet=0
+        fi
+    done
+}
 main() {
 usb=/sys/kernel/config/usb_gadget/lodestone
 modprobe -a libcomposite bridge
@@ -56,6 +78,7 @@ for f in rndis ecm; do
 done
 ip address replace 10.12.194.1/28 dev usbc
 ip link set usbc up
+announce_again "$(cat $usb/functions/ecm.0/ifname)" &
 # Gives the computer an address, but no router or DNS: its internet mustn't go through here
 exec dnsmasq --keep-in-foreground --conf-file=/dev/null --port=0 --interface=usbc --bind-interfaces \
     --dhcp-range=10.12.194.2,10.12.194.14,255.255.255.240,1h --dhcp-option=3 --dhcp-option=6 \
